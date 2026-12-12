@@ -89,7 +89,7 @@ const UI = {
     const p = game.player.pos, w = game.world, l = w.getLight(Math.floor(p.x), p.y + 1.5, Math.floor(p.z));
     const t = game.player.target;
     this.debugEl.textContent = [
-      `BlockfrontX debug  ·  preset ${Q.name}  ·  ${Pipeline.W}×${Pipeline.H}`,
+      `Blockfront X2  ·  preset ${Q.name}  ·  ${Pipeline.W}×${Pipeline.H}`,
       `fps ${stats.fps.toFixed(0)}   frame ${stats.ft.toFixed(1)} ms   cpu ${stats.cpu.toFixed(1)} ms`,
       window.DynRes ? DynRes.label() : '', // BX: dynamic resolution
       `draw calls ${stats.calls}   triangles ${(stats.tris / 1e6).toFixed(2)} M`,
@@ -97,7 +97,8 @@ const UI = {
       `facing ${((((-game.player.yaw * 180) / Math.PI) % 360 + 360) % 360).toFixed(0)}°   seed ${w.seed}`,
       `biome ${BIOME_NAMES[Math.max(0, game.biome)]}   weather ${game.weather.kind}`,
       `light block ${(Math.max(l[0], l[1], l[2]) * 15).toFixed(0)}  sky ${(l[3] * 15).toFixed(0)}`,
-      `chunks ${w.chunks.size}  gen ${w.genInflight}  mesh ${w.meshInflight}  lod ${w.lodInflight}`,
+      `chunks ${w.chunks.size}  gen ${w.genInflight}  mesh ${w.meshInflight}  missing ${w.missing}`,
+      `horizon ${Math.ceil(Q.lodDist / 512) * 512} m  ·  tiles ${w.lod[0].size + w.lod[1].size - [...w.lod[0].values(), ...w.lod[1].values()].filter(t => !t.ready).length} ready  ·  ${w.lodPending || 0} pending`,
       `creatures ${Creatures.list.length}  drops ${Entities.drops.length}  debris ${Entities.debris.length}  lights ${Pipeline.shared.uPointCount.value}`,
       t ? `target ${BLOCKS[t.id].name} @ ${t.x}, ${t.y}, ${t.z}` : 'target none',
     ].join('\n');
@@ -153,9 +154,9 @@ const UI = {
     this.layer.classList.add('title');
     const panel = el('div', 'title-panel bx-title', this.layer);
     const wm = el('div', 'bx-logo', panel); // BX: the Blockfront X logo
-    if (window.BXLogo) wm.innerHTML = BXLogo.svg({ word: true, glow: true, anim: !this._logoShown }); else { wm.className = 'wordmark'; wm.textContent = 'Blockfront X'; }
+    if (window.BXLogo) wm.innerHTML = BXLogo.svg({ word: true, glow: true, anim: !this._logoShown }); else { wm.className = 'wordmark'; wm.textContent = 'Blockfront X2'; }
     this._logoShown = true;
-    wm.style.marginBottom = '36px';
+
     const menu = el('div', 'menu', panel);
     const save = game.peekSave();
     if (save) { const b = this.button(menu, 'Continue', () => game.continueGame(), 'primary'); el('small', null, b, `${save.mode}, day ${save.day}`); }
@@ -164,7 +165,21 @@ const UI = {
     if (!(window.Lobby && Lobby.open)) { mp.disabled = true; mp.title = 'Multiplayer is not available in this build'; }
     this.button(menu, 'Settings', () => this.showSettings(game, () => this.showTitle(game)));
     this.button(menu, 'Controls', () => this.showControls(() => this.showTitle(game)));
-    el('div', 'title-foot', panel, `Every texture, model, sound and cloud is made in your browser. Graphics preset: ${Q.name}.`);
+    const icons = {
+      'Continue': 'M6 5L18 12L6 19Z',
+      'New game': 'M12 4V20M4 12H20',
+      'Play online': 'M2 12H22M12 2C7 7 7 17 12 22C17 17 17 7 12 2M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2',
+      'Settings': 'M3 7H8M13 7H21M3 17H13M18 17H21M8 4H13V10H8ZM13 14H18V20H13Z',
+      'Controls': 'M2 5H22V19H2ZM6 9H6.3M10 9H10.3M14 9H14.3M18 9H18.3M7 15H17'
+    };
+    for (const b of menu.children) {
+      const label = b.firstChild.textContent;
+      b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${icons[label]}"/></svg>`);
+    }
+    const foot = el('div', 'title-foot', panel);
+    el('span', '', foot, 'Graphics');
+    el('b', '', foot, Q.name);
+    if (save) el('span', '', foot, 'Saved locally');
   },
   // pick an area, a match type and a seed
   showNewGame(game) {
@@ -243,9 +258,11 @@ const UI = {
     const select = (opts, value) => { const s = document.createElement('select'); for (const [v, t] of opts) { const o = el('option', null, s, t); o.value = v; } s.value = value; return s; };
     const range = (min, max, step, value, fmt, onInput) => { const i = document.createElement('input'); i.type = 'range'; i.min = min; i.max = max; i.step = step; i.value = value; const out = el('output'); out.textContent = fmt(+value); i.addEventListener('input', () => { out.textContent = fmt(+i.value); onInput(+i.value); }); return [i, out]; };
     const addRange = (label, ...a) => { const [i, out] = range(...a); row(label, i).appendChild(out); return i; };
-    const preset = select([['low', 'Low'], ['medium', 'Medium'], ['high', 'High  (60 fps at 1080p)'], ['ultra', 'Ultra  (screenshots)']], Settings.preset); row('Graphics preset', preset);
+    const preset = select([['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra  (screenshots)']], Settings.preset); row('Graphics preset', preset);
     let rd = Settings.renderDist;
-    addRange('Render distance', 0, 22, 1, rd, (v) => (v ? v + ' chunks' : 'preset'), (v) => { rd = v && v < 4 ? 4 : v; });
+    addRange('Detailed terrain', 0, 22, 1, rd, (v) => (v ? Math.max(4, v) + ' chunks' : 'preset'), (v) => { rd = v && v < 4 ? 4 : v; });
+    const horizon = select([['0', 'Match preset'], ['1024', '1 km'], ['1536', '1.5 km'], ['2048', '2 km'], ['2560', '2.5 km']], Settings.horizon);
+    row('Distant scenery', horizon);
     const shadows = select([['preset', 'Match preset'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], Settings.shadows); row('Shadow quality', shadows);
     addRange('Field of view', 55, 100, 1, Settings.fov, (v) => v + '°', (v) => { Settings.fov = v; });
     addRange('Mouse sensitivity', 0.2, 2.5, 0.05, Settings.sensitivity, (v) => v.toFixed(2) + '×', (v) => { Settings.sensitivity = v; });
@@ -253,13 +270,16 @@ const UI = {
     addRange('Day length', 5, 60, 1, Settings.dayLength, (v) => v + ' min', (v) => { Settings.dayLength = v; });
     const bob = document.createElement('input'); bob.type = 'checkbox'; bob.checked = Settings.bob; row('Head bob', bob);
     const stick = document.createElement('input'); stick.type = 'checkbox'; stick.checked = Settings.planeStick !== false; row('Planes: down arrow pulls the nose up', stick); // BX: flight stick pitch
-    const dyn = document.createElement('input'); dyn.type = 'checkbox'; dyn.checked = Settings.dynRes !== false; row('Dynamic resolution (holds 60 fps)', dyn); // BX
+    const dyn = document.createElement('input'); dyn.type = 'checkbox'; dyn.checked = Settings.dynRes !== false; row('Dynamic resolution', dyn); // BX
     const mm = document.createElement('input'); mm.type = 'checkbox'; mm.checked = typeof MapPrefs === 'undefined' || MapPrefs.on; row('Minimap (Comma)', mm); // BX map
     const mmr = document.createElement('input'); mmr.type = 'checkbox'; mmr.checked = typeof MapPrefs === 'undefined' || MapPrefs.rotate; row('Minimap turns with you (off: north up)', mmr); // BX map
     this.button(p, 'Apply and return', async () => {
+      const distanceChanged = +horizon.value !== Settings.horizon;
+      Settings.horizon = +horizon.value;
       const changed = preset.value !== Settings.preset || rd !== Settings.renderDist || shadows.value !== Settings.shadows;
       Settings.preset = preset.value; Settings.renderDist = rd; Settings.shadows = shadows.value; Settings.bob = bob.checked; Settings.planeStick = stick.checked; /* BX */ Settings.dynRes = dyn.checked; Settings.save(); if (window.Minimap) { Minimap.setOn(mm.checked); Minimap.setRotate(mmr.checked); }
       if (changed) await game.applyGraphics();
+      else if (distanceChanged) applyQuality();
       back();
     }, 'primary');
   },

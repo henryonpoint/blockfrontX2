@@ -12,7 +12,7 @@ class Player {
     this.eye = 1.62; this.bobPhase = 0; this.bobAmt = 0; this.landOff = 0; this.landVel = 0; this.stepOff = 0; this.fovKick = 0; this.roll = 0; this.hurtRoll = 0;
     this.peakY = null; this.spawn = V3(0, 100, 0);
     this.keys = new Set(); this.mouse = { left: false, right: false }; this.lookDX = 0; this.lookDY = 0;
-    this.mining = null; this.attackCd = 0; this.useCd = 0; this.eatT = 0; this.regenT = 0; this.starveT = 0; this.hazardT = 0; this.lastSpace = -1; this.lastW = -1; this.digT = 0;
+    this.mining = null; this.attackCd = 0; this.useCd = 0; this.eatT = 0; this.regenT = 0; this.starveT = 0; this.hazardT = 0; this.jumpBuffer = 0; this.groundGrace = 0; this.lastSpace = -1; this.lastW = -1; this.digT = 0;
     this.target = null;
   }
   get held() { return this.inventory.slots[this.selected]; }
@@ -26,8 +26,14 @@ class Player {
     this.yaw -= dx * s; this.pitch = clamp(this.pitch - dy * s, -1.553, 1.553);
     this.lookDX += dx; this.lookDY += dy;
   }
+  clearInput() {
+    this.keys.clear(); this.mouse.left = this.mouse.right = this.tapSprint = false;
+    this.jumpBuffer = this.groundGrace = this.lookDX = this.lookDY = 0;
+    this.lastSpace = this.lastW = -1;
+  }
   onKey(code, now) {
     if (code === 'Space') {
+      this.jumpBuffer = 0.12;
       if (this.mode === 'creative' && now - this.lastSpace < 0.3) { this.flying = !this.flying; this.vel.y = 0; this.lastSpace = -1; } else this.lastSpace = now;
     }
     if (code === 'KeyW') { if (now - this.lastW < 0.28) this.tapSprint = true; this.lastW = now; }
@@ -35,7 +41,7 @@ class Player {
   }
 
   update(dt, game) {
-    if (window.VEH && VEH.seated) { VEH.riderUpdate(this, dt); return; } // BX: riding a vehicle replaces walking
+    if (window.VEH && VEH.seated) { this.jumpBuffer = this.groundGrace = 0; VEH.riderUpdate(this, dt); return; } // BX: riding a vehicle replaces walking
     const world = game.world, K = this.keys;
     this.attackCd -= dt; this.useCd -= dt; this.hurtT = Math.max(0, this.hurtT - dt); this.invulnT -= dt;
     const px = Math.floor(this.pos.x), pz = Math.floor(this.pos.z);
@@ -63,6 +69,9 @@ class Player {
     const wx = (-sinY * fz + cosY * fx) / len, wz = (-cosY * fz - sinY * fx) / len;
     const moving = fx !== 0 || fz !== 0;
     const space = K.has('Space') && !this.dead && game.state === 'playing';
+    const canJump = !this.dead && game.state === 'playing' && !this.flying && !this.inWater && !this.onLadder && !inLava;
+    if (!canJump) this.jumpBuffer = this.groundGrace = 0;
+    else if (this.onGround) this.groundGrace = 0.09;
     let speed = this.flying ? (this.sprinting ? 24 : 10.5) : this.crouching ? 1.5 : this.sprinting ? 7.6 : 5.0; // BX: Blockfront pace (was 6.1 / 4.25)
     if (this.inWater && !this.flying) speed = this.sprinting ? 3.4 : 2.4;
     speed *= cheatMod('speed'); // BX: cheat console multiplier
@@ -90,8 +99,12 @@ class Player {
     } else {
       this.vel.y -= 27 * dt * (window.Areas ? Areas.gravity : 1) * cheatMod('gravity'); // BX: Moon gravity and the cheat console
       this.vel.y = Math.max(this.vel.y, -62);
-      if (space && this.onGround) { this.vel.y = 10.6 * cheatMod('jump'); /* BX: cheat console; about two blocks high (was 8.35) */ this.onGround = false; this.exert(0.05); if (this.sprinting) { this.vel.x += wx * 0.8; this.vel.z += wz * 0.8; } }
+      if ((space || this.jumpBuffer > 0) && this.groundGrace > 0) {
+        this.jumpBuffer = this.groundGrace = 0;
+        this.vel.y = 10.6 * cheatMod('jump'); /* BX: cheat console; about two blocks high (was 8.35) */ this.onGround = false; this.exert(0.05); if (this.sprinting) { this.vel.x += wx * 0.8; this.vel.z += wz * 0.8; } }
     }
+    this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+    this.groundGrace = Math.max(0, this.groundGrace - dt);
     // crouching never walks off a ledge
     if (this.crouching && this.onGround) {
       const supported = (x, z) => !!aabbHits(world, x, this.pos.y - 0.62, z, 0.29, 0.62);
@@ -182,7 +195,7 @@ class Player {
     if (from) { const away = V3(this.pos.x - from.x, 0, this.pos.z - from.z).normalize(); this.vel.x = away.x * 7.5; this.vel.z = away.z * 7.5; this.vel.y = 5; this.onGround = false; }
     if (this.health <= 0) { this.dead = true; this.deathCause = cause || 'creature'; this.mining = null; U.uBreak.value.set(0, -999, 0, 0); game.onDeath(); }
   }
-  respawn() { this.dead = false; this.health = 20; this.hunger = 20; this.air = 10; this.vel.set(0, 0, 0); this.pos.copy(this.spawn); this.peakY = null; }
+  respawn() { this.clearInput(); this.dead = false; this.health = 20; this.hunger = 20; this.air = 10; this.vel.set(0, 0, 0); this.pos.copy(this.spawn); this.peakY = null; }
 
   // ---------------------------------------------------------------- aiming, mining, placing
   breakTime(id, item) {

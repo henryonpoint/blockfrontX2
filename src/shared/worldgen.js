@@ -237,6 +237,7 @@ class WorldGen {
   }
 
   snowLine(x, z, c) {
+    if (c.area === 'fareast' && c.fxPeak) return WORLD_H;
     if (c.temp - Math.max(0, c.h - SEA - 38) * 0.004 < -0.27) return SEA - 20;
     return SEA + 88 + c.temp * 46 + this.sD.n2(x / 41, z / 41) * 6 + this.sD.n2(x / 11, z / 11) * 2.5;
   }

@@ -231,19 +231,18 @@ class Soldier {
     st.speed = Math.min(this.speedNow, Math.hypot(this.vel.x, this.vel.z) + 0.3);
     st.crouch = this.crouching; st.aim = this.aiming || this.fireT > 0 ? 1 : 0; st.pitch = this.pitch;
     st.onGround = this.onGround || this.remote; st.seated = !!this.seated;
-    st.inWater = !this.remote && Game.world.getId(Math.floor(this.pos.x), Math.floor(this.pos.y + 0.9), Math.floor(this.pos.z)) === B.water;
+    st.inWater = this.swimming ?? (!this.remote && Game.world.getId(Math.floor(this.pos.x), Math.floor(this.pos.y + 0.9), Math.floor(this.pos.z)) === B.water);
     st.fire = this.fireT > 0 ? 1 : 0; st.reload = this.reloadT >= 0 ? clamp(this.reloadT / d.reload, 0, 1) : -1;
     st.throwT = this.throwT >= 0 ? clamp(this.throwT / 0.6, 0, 1) : -1; st.swing = this.swingT >= 0 ? clamp(this.swingT / 0.5, 0, 1) : -1;
-    st.draw = d.kind === 'bow' ? 1 : 0; st.hit = clamp(this.hitT / 0.22, 0, 1);
+    st.draw = this.drawPhase ?? (d?.kind === 'bow' ? 1 : 0); st.hit = clamp(this.hitT / 0.22, 0, 1);
     st.dead = this.dead ? this.deadT : -1; st.fallDir = this.fallDir || 0;
-    st.grips = this.civilian ? null : PeopleModels.grips(this.weaponKey);
+    st.grips = this.civilian || !this.gunKey ? null : PeopleModels.grips(this.weaponKey);
     this.puppet.update(st, dt, this.mat.uniforms.uBones.value);
   }
 }
 
-// BX perf: instanced soldier drawing. Every visible soldier gets a row in a float texture (12 bone matrices in world
-// space, light, hit and wetness). One geometry per era holds the bodies of every team, one holds every gun in use;
-// each instance names its part, so all soldiers draw in two calls (bodies, guns) plus one per shadow cascade.
+// BX: share immutable vertex buffers between the colour and shadow passes.
+// Each instance supplies just a row in the pose texture. Batch exact geometry matches.
 const _crewFlip = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), Math.PI), _sbOne = V3(1, 1, 1), _sbSphere = new THREE.Sphere(), _sbM = new THREE.Matrix4(), _sbW = new THREE.Matrix4(), _sbFr = new THREE.Frustum(), _sbPV = new THREE.Matrix4();
 const SoldierBatch = {
   cap: 0, tex: null, data: null, mat: null, shadowMat: null, groups: new Map(), W: PB_N * 3 + 2,
@@ -269,49 +268,34 @@ const SoldierBatch = {
     for (const g of this.groups.values()) this._attrs(g);
   },
   _attrs(g) {
-    const cap = this.cap;
-    if (g.cap === cap && g.geo.attributes.iRow) return;
-    const keep = (a) => { const b = new Float32Array(cap); if (a) b.set(a.subarray(0, Math.min(a.length, cap))); return b; };
-    g.cap = cap; g.rows = keep(g.rows); g.parts = keep(g.parts); g.srows = keep(g.srows); g.sparts = keep(g.sparts);
-    const shell = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
-    g.geo.setAttribute('iRow', new THREE.InstancedBufferAttribute(g.rows, 1)); g.geo.setAttribute('iPart', new THREE.InstancedBufferAttribute(g.parts, 1)); g.geo.setAttribute('iShell', shell);
-    g.shadowGeo.setAttribute('iRow', new THREE.InstancedBufferAttribute(g.srows, 1)); g.shadowGeo.setAttribute('iPart', new THREE.InstancedBufferAttribute(g.sparts, 1)); g.shadowGeo.setAttribute('iShell', shell);
-  },
-  // the part index of a variant in its group; a new variant rebuilds the group's combined geometry (rare)
-  _part(gk, variant, make) {
-    let g = this.groups.get(gk);
-    if (!g) {
-      g = { variants: [], index: new Map(), geo: null, shadowGeo: null, cap: 0, n: 0, sn: 0, mesh: null, shadow: null, gun: gk === 'gun' };
-      this.groups.set(gk, g);
+    const shell = new THREE.InstancedBufferAttribute(new Float32Array(this.cap), 1);
+    for (const geo of [g.geo, g.shadowGeo]) {
+      if (geo.hasAttribute('iRow')) geo.dispose();
+      // Three caches the initial instance capacity on the geometry.
+      geo.setAttribute('iRow', new THREE.InstancedBufferAttribute(new Float32Array(this.cap), 1).setUsage(THREE.DynamicDrawUsage));
+      geo.setAttribute('iShell', shell);
     }
-    let i = g.index.get(variant);
-    if (i !== undefined) { this._pg = g; return i; }
-    i = g.variants.length; g.variants.push(make()); g.index.set(variant, i);
-    this._rebuild(g);
-    this._pg = g; return i;
+    g.rows = g.geo.attributes.iRow.array;
+    g.srows = g.shadowGeo.attributes.iRow.array;
   },
-  _rebuild(g) {
-    const names = ['position', 'normal', 'uv', 'aMat', 'aTint', 'aBone'];
-    let nv = 0, ni = 0;
-    for (const v of g.variants) { nv += v.attributes.position.count; ni += v.index.count; }
-    const arrs = names.map((k) => new Float32Array(nv * g.variants[0].attributes[k].itemSize)), part = new Float32Array(nv), idx = new Uint32Array(ni);
-    let ov = 0, oi = 0;
-    g.variants.forEach((v, pi) => {
-      names.forEach((k, a) => arrs[a].set(v.attributes[k].array, ov * v.attributes[k].itemSize));
-      part.fill(pi, ov, ov + v.attributes.position.count);
-      const src = v.index.array; for (let i = 0; i < src.length; i++) idx[oi + i] = src[i] + ov;
-      ov += v.attributes.position.count; oi += src.length;
-    });
-    const mk = () => { const geo = new THREE.InstancedBufferGeometry(); names.forEach((k, a) => geo.setAttribute(k, new THREE.BufferAttribute(arrs[a], g.variants[0].attributes[k].itemSize))); geo.setAttribute('aPart', new THREE.BufferAttribute(part, 1)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.instanceCount = 0; return geo; };
-    if (g.geo) { g.geo.dispose(); g.shadowGeo.dispose(); }
-    g.geo = mk(); g.shadowGeo = mk(); g.cap = 0; this._attrs(g);
-    if (!g.mesh) {
-      g.mesh = new THREE.Mesh(g.geo, this.mat); g.mesh.frustumCulled = false; g.mesh.matrixAutoUpdate = false;
-      g.shadow = new THREE.Mesh(g.shadowGeo, this.shadowMat); g.shadow.frustumCulled = false; g.shadow.matrixAutoUpdate = false;
-      Pipeline.scenes.gbuf.add(g.mesh);
-      // guns are small: their shadows go to the near cascade only
-      (g.gun ? Pipeline.scenes.shadowNear : Pipeline.scenes.shadow).add(g.shadow);
-    } else { g.mesh.geometry = g.geo; g.shadow.geometry = g.shadowGeo; }
+  _group(base, equipment = false) {
+    let g = this.groups.get(base);
+    if (g) return g;
+    const make = () => {
+      const geo = new THREE.InstancedBufferGeometry();
+      for (const [name, attr] of Object.entries(base.attributes)) geo.setAttribute(name, attr);
+      geo.setIndex(base.index); geo.instanceCount = 0;
+      return geo;
+    };
+    g = { geo: make(), shadowGeo: make(), n: 0, sn: 0 };
+    this._attrs(g);
+    g.mesh = new THREE.Mesh(g.geo, this.mat);
+    g.shadow = new THREE.Mesh(g.shadowGeo, this.shadowMat);
+    for (const m of [g.mesh, g.shadow]) { m.frustumCulled = false; m.matrixAutoUpdate = false; }
+    Pipeline.scenes.gbuf.add(g.mesh);
+    (equipment ? Pipeline.scenes.shadowNear : Pipeline.scenes.shadow).add(g.shadow);
+    this.groups.set(base, g);
+    return g;
   },
   draw(list) {
     let n = 0;
@@ -334,15 +318,19 @@ const SoldierBatch = {
       o = (row * W + PB_N * 3) * 4;
       const L = u.uLight.value; D[o] = L.x; D[o + 1] = L.y; D[o + 2] = L.z; D[o + 3] = L.w;
       D[o + 4] = u.uHit.value; D[o + 5] = u.uWetness.value; D[o + 6] = 0; D[o + 7] = 0;
-      // near (full detail) figures batch per variant so no instance pays for another's vertices; far ones batch per era
-      // and team with the variants as parts; shadows always use the light detail level; all guns share one batch
-      const era = s.bodyEra || s.era, team = s.team, v = s.variant || 0, lod = s.lod || 0;
-      if (s.mesh.visible) { const pi = this._part('body|' + era + '|' + team + '|' + lod + (lod ? '' : '|' + v), v, () => PeopleModels.body(era, team, v, lod)), g = this._pg; g.rows[g.n] = row; g.parts[g.n] = pi; g.n++; }
-      if (s.shadow.visible) { const pi = this._part('body|' + era + '|' + team + '|1', v, () => PeopleModels.body(era, team, v, 1)), g = this._pg; g.srows[g.sn] = row; g.sparts[g.sn] = pi; g.sn++; }
+      const era = s.bodyEra || s.era, team = s.team, v = s.variant || 0;
+      if (s.mesh.visible) {
+        const g = this._group(PeopleModels.body(era, team, v, s.lod || 0));
+        g.rows[g.n++] = row;
+      }
+      if (s.shadow.visible) {
+        const g = this._group(PeopleModels.body(era, team, v, 1));
+        g.srows[g.sn++] = row;
+      }
       if (s.gunKey && WEAPONS[s.gunKey] && !s.civilian) {
-        const k = s.gunKey, pi = this._part('gun', k, () => PeopleModels.gun(k)), g = this._pg;
-        if (s.mesh.visible) { g.rows[g.n] = row; g.parts[g.n] = pi; g.n++; }
-        if (s.shadow.visible) { g.srows[g.sn] = row; g.sparts[g.sn] = pi; g.sn++; }
+        const g = this._group(PeopleModels.gun(s.gunKey), true);
+        if (s.mesh.visible) g.rows[g.n++] = row;
+        if (s.shadow.visible) g.srows[g.sn++] = row;
       }
       row++;
     }
@@ -350,9 +338,9 @@ const SoldierBatch = {
     for (const g of this.groups.values()) {
       if (!g.geo) continue;
       g.geo.instanceCount = g.n; g.mesh.visible = g.n > 0;
-      if (g.n) { g.geo.attributes.iRow.needsUpdate = true; g.geo.attributes.iPart.needsUpdate = true; }
+      if (g.n) { g.geo.attributes.iRow.needsUpdate = true; }
       g.shadowGeo.instanceCount = g.sn; g.shadow.visible = g.sn > 0;
-      if (g.sn) { g.shadowGeo.attributes.iRow.needsUpdate = true; g.shadowGeo.attributes.iPart.needsUpdate = true; }
+      if (g.sn) { g.shadowGeo.attributes.iRow.needsUpdate = true; }
     }
   },
   reset() { for (const g of this.groups.values()) { if (!g.geo) continue; g.mesh.visible = false; g.shadow.visible = false; g.geo.instanceCount = 0; g.shadowGeo.instanceCount = 0; } },
@@ -418,12 +406,23 @@ const Soldiers = {
     return {
       figure: f,
       setPose(P) {
-        const now = performance.now() / 1000;
-        if (f._lp) { const dtp = Math.max(1e-3, now - f._lt); const k = 1 - Math.exp(-dtp * 10); f.vel.x = lerp(f.vel.x, (P.x - f._lp.x) / dtp, k); f.vel.z = lerp(f.vel.z, (P.z - f._lp.z) / dtp, k); } else f._lp = V3();
-        f._lp.set(P.x, P.y, P.z); f._lt = now;
-        if (Math.hypot(f.vel.x, f.vel.z) > 12) f.vel.set(0, 0, 0);
-        f.pos.set(P.x, P.y, P.z); f.yaw = P.yaw + Math.PI; f.pitch = P.pitch || 0; f.speedNow = P.speed || 0;
-        f.crouching = !!P.crouch; f.aiming = !!P.aiming; if (P.firing) f.fireT = 0.06; f.hitT = (P.hit || 0) * 0.22; f.onGround = !P.air;
+        const key = AvatarKit.key(P.kit), action = P.kit >>> 8, phase = (action & 63) / 63;
+        if (key !== f.gunKey) {
+          f.weaponKey = f.gunKey = key;
+          f.weapon = WEAPONS[key] || null;
+          f.fireT = 0; f._posed = false;
+        }
+        f.vel.set(P.vx || 0, 0, P.vz || 0);
+        f.pos.set(P.x, P.y, P.z); f.yaw = P.yaw + Math.PI;
+        if (!f._posed) f.bodyYaw = f.yaw;
+        f.pitch = P.pitch || 0; f.speedNow = P.speed || 0;
+        f.crouching = !!P.crouch; f.aiming = !!key && !!P.aiming;
+        f.fireT = action < 64 ? phase * .06 : 0;
+        f.reloadT = action >> 6 === 1 && f.weapon?.reload ? phase * f.weapon.reload : -1;
+        f.swingT = action >> 6 === 2 ? phase * .5 : -1;
+        f.drawPhase = action >> 6 === 3 ? phase : 0;
+        f.hitT = (P.hit || 0) * .22; f.onGround = !P.air;
+        f.swimming = !!P.swimming;
         const dead = (P.dead || 0) > 0;
         if (dead && !f.dead) { f.dead = true; f.fallDir = Math.PI; f.shattered = false; } else if (!dead && f.dead) { f.dead = false; f.shattered = false; }
         f.deadT = P.dead || 0;
@@ -469,7 +468,7 @@ const Soldiers = {
     for (const f of this.figures) { f.fireT = Math.max(0, f.fireT - dt); all.push(f); }
     this._crewPass(all);
     for (const s of all) {
-      const d = Math.hypot(s.pos.x - cam.x, s.pos.z - cam.z);
+      const d = s.pos.distanceTo(cam);
       const vis = d < Q.viewDist * 16 && !s.shattered && !s.inVehicle && s.shown !== false;
       // BX perf: on screen decides the colour pass; near (48 m) soldiers also cast shadows from off screen
       _sv1.set(s.pos.x, s.pos.y + 0.9, s.pos.z);
@@ -479,11 +478,11 @@ const Soldiers = {
       // smooth facing
       let dy = s.yaw - s.bodyYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); s.bodyYaw += dy * (1 - Math.exp(-dt * 10));
       // animation level of detail: full rate near, half and quarter further out, a frozen pose very far; dying always runs
-      s.lod = d > 32 ? 1 : 0;
+      s.lod = d > (s.lod ? 26 : 32) ? 1 : 0;
       const every = s.dead ? 1 : !onScreen ? 4 : d > 110 ? 0 : d > 60 ? 4 : d > 28 ? 2 : 1;
       s._animAcc = (s._animAcc || 0) + dt;
       if (!s._posed || (every && (this.animN + s.id) % every === 0)) { s.animate(Math.min(0.2, s._animAcc)); s._animAcc = 0; s._posed = true; }
-      const l = w.getLight(Math.floor(s.pos.x), s.pos.y + 1.2, Math.floor(s.pos.z)), k = 1 - Math.exp(-dt * 6);
+      const l = w.getLight(Math.floor(s.pos.x), s.pos.y + 1.2, Math.floor(s.pos.z), this._lightSample || (this._lightSample = [0, 0, 0, 1])), k = 1 - Math.exp(-dt * 6);
       s.light.x = lerp(s.light.x, l[0], k); s.light.y = lerp(s.light.y, l[1], k); s.light.z = lerp(s.light.z, l[2], k); s.light.w = lerp(s.light.w, l[3], k);
       const u = s.mat.uniforms;
       u.uLight.value.copy(s.light); if (s.fireT > 0.02) { u.uLight.value.x = Math.min(1, u.uLight.value.x + 0.4); u.uLight.value.y = Math.min(1, u.uLight.value.y + 0.25); }

@@ -397,6 +397,14 @@ void main(){
     color += albedo * metal * (ambient * 0.9 + bli * 0.35 + uLightColor * 0.012 * skyVis) * band * aoAll;
   }
 
+  // Model-only sky wrap. Keep silhouettes clear in shade without lifting
+  // the terrain, or creating a glowing outline in dark interiors.
+  if ((flags & 2) != 0) {
+    float edge = (1. - nv)*(1. - nv);
+    float wrap = .45 + .55 * max(0., N.y);
+    color += ambient * (albedo * (.16 + .21*metal)
+              + vec3(.17,.23,.28)*edge*wrap*(.5 + metal)) * aoAll;
+  }
   // ---------- emission
   color += albedo * emis;
 

@@ -60,25 +60,76 @@ function rotorModel(vb, blades, r, chord) {
   }
   vb.lathe([[0.3, -0.12], [0.3, 0.1], [0.18, 0.2], [0.001, 0.22]], 12, { kind: VK.steel, color: [0.3, 0.3, 0.28] }, [0, 0, 0], [-Math.PI / 2, 0, 0]);
 }
-// cockpit tub, seat, stick and an instrument panel with live dials, facing +Z toward the pilot
+// Cabin trim and instrumentation face +Z toward the pilot.
 function cockpitModel(vb, o) {
-  const [x, y, z] = o.at, w = o.w || 0.42;
-  vb.box([x, y - 0.05, z], [w, 0.03, 0.55], { kind: VK.interior });                                     // floor
-  vb.bbox([x, y + 0.12, z + 0.25], [0.2, 0.05, 0.2], 0.04, { layer: LAYER.leather, color: [0.35, 0.28, 0.2], kind: VK.plain });
-  vb.bbox([x, y + 0.42, z + 0.45], [0.2, 0.3, 0.05], 0.04, { layer: LAYER.leather, color: [0.35, 0.28, 0.2], kind: VK.plain });
-  vb.tube([[x, y, z - 0.1], [x, y + 0.32, z - 0.18]], 0.016, 6, { color: [0.08, 0.08, 0.08] });             // stick
-  vb.ellipsoid([x, y + 0.34, z - 0.19], [0.03, 0.045, 0.03], 8, 5, { color: [0.12, 0.1, 0.08], rough: 0.7 });
-  const py = o.panelY || y + 0.42, pz = o.panelZ || z - 0.55;
-  vb.bbox([x, py, pz], [w * 0.95, 0.15, 0.04], 0.02, { kind: VK.interior });
-  vb.box([x, py + 0.17, pz + 0.05], [w * 0.95, 0.025, 0.09], { kind: VK.interior });                    // glare shield
-  const g = o.gauges || [['speed', o.vmax || 600], ['alt', 1000], ['rpm', 1], ['climb', 20], ['fuel', 1], ['hp', 1]];
-  g.forEach(([kind, max], i) => {
-    const col = i % 3, row = Math.floor(i / 3);
-    const c = [x + (col - 1) * 0.15 * (w / 0.42), py + 0.05 - row * 0.12, pz + 0.042];
-    vb.gauge(c, [0, 0, 1], [0, 1, 0], row ? 0.04 : 0.05, kind === 'speed' ? 3 : 0, kind, max);
+  const [x, y, z] = o.at, w = o.w ?? 0.42;
+  const py = (o.panelY ?? y + 0.42) - 0.075, pz = o.panelZ ?? z - 0.55;
+  const shell = { kind: VK.plain, color: [0.13, 0.17, 0.19], rough: 0.67, detail: true };
+  const insert = { ...shell, color: [0.065, 0.09, 0.1], rough: 0.52 };
+  const leather = { ...shell, layer: LAYER.leather, color: [0.47, 0.25, 0.13], rough: 0.76 };
+  const bolster = { ...leather, color: [0.30, 0.14, 0.075] };
+  const seam = { ...shell, color: [0.72, 0.45, 0.25], rough: 0.81 };
+  const trim = { ...shell, color: [0.63, 0.52, 0.39], rough: 0.34, metal: 0.66 };
+  const mint = { ...shell, color: [0.30, 0.85, 0.76], emissive: 1.6 };
+  const amber = { ...shell, color: [1, 0.64, 0.25], emissive: 1.45 };
+
+  vb.box([x, y - 0.05, z], [w, 0.03, 0.55], { kind: VK.interior, detail: true });
+  vb.bbox([x, y + 0.11, z + 0.25], [0.2, 0.055, 0.2], 0.04, bolster);
+  vb.bbox([x, y + 0.42, z + 0.45], [0.2, 0.29, 0.05], 0.04, bolster);
+  vb.bbox([x, y + 0.135, z + 0.24], [0.145, 0.044, 0.162], 0.034, leather);
+  vb.bbox([x, y + 0.42, z + 0.394], [0.143, 0.249, 0.035], 0.027, leather);
+  for (const side of [-1, 1]) {
+    const stitchedX = x + side * 0.118;
+    vb.tube([[stitchedX, y + 0.19, z + 0.37], [stitchedX, y + 0.65, z + 0.358]], 0.004, 5, seam);
+    vb.bbox([x + side * w * 0.89, y + 0.15, z - 0.04], [0.025, 0.045, 0.33], 0.02, bolster);
+  }
+  vb.tube([[x, y, z - 0.1], [x, y + 0.27, z - 0.18]], 0.016, 6, trim);
+  vb.ellipsoid([x, y + 0.285, z - 0.19], [0.029, 0.041, 0.028], 8, 5, insert);
+
+  // A shallow shelf keeps the padded dash below the middle of the windscreen.
+  vb.bbox([x, py - 0.034, pz], [w * 0.95, 0.125, 0.048], 0.025, shell);
+  const dialBay = Math.min(w * 0.68, 0.34);
+  vb.bbox([x, py - 0.036, pz + 0.05], [dialBay, 0.105, 0.021], 0.009, insert);
+  vb.bbox([x, py + 0.092, pz + 0.01], [w * 0.95, 0.014, 0.071], 0.012, leather);
+  vb.tube([[x - w * 0.90, py + 0.087, pz + 0.082], [x + w * 0.90, py + 0.087, pz + 0.082]], 0.0035, 5, seam);
+  vb.box([x, py - 0.162, pz + 0.045], [dialBay, 0.004, 0.006], trim);
+
+  const gauges = o.gauges ?? [['speed', o.vmax ?? 600], ['alt', 1000], ['rpm', 1], ['climb', 20], ['fuel', 1], ['hp', 1]];
+  const top = o.horizon ? [gauges[0], ['horizon'], gauges[1]] : gauges.slice(0, 3);
+  const bottom = gauges.slice(o.horizon ? 2 : 3);
+  [top, bottom].forEach((row, index) => {
+    const faceY = py + (index ? -0.09 : bottom.length ? 0.026 : -0.025);
+    const spacing = Math.min(dialBay * 1.38 / Math.max(row.length - 1, 1), 0.18);
+    const radius = Math.min(index ? 0.036 : 0.049, spacing * 0.42);
+    row.forEach(([kind, max], i) => {
+      const faceX = x + (i - (row.length - 1) / 2) * spacing;
+      const style = kind === 'horizon' ? 2 : kind === 'speed' ? 3 : 0;
+      vb.cyl([faceX, faceY, pz + 0.075], radius + 0.005, 0.014, 16, trim);
+      vb.gauge([faceX, faceY, pz + 0.082], [0, 0, 1], [0, 1, 0], radius, style, kind, max);
+    });
   });
-  if (o.horizon) vb.gauge([x, py + 0.05, pz + 0.043], [0, 0, 1], [0, 1, 0], 0.045, 2);
-  if (o.sight) { vb.box([x, py + 0.25, pz + 0.04], [0.035, 0.05, 0.035], { kind: VK.steel, color: [0.15, 0.15, 0.14] }); vb.glassQuad([[x - 0.05, py + 0.29, pz + 0.04], [x + 0.05, py + 0.29, pz + 0.04], [x + 0.05, py + 0.39, pz + 0.06], [x - 0.05, py + 0.39, pz + 0.06]], [0.85, 0.95, 0.85], 0.1); }
+
+  const switchX = (dialBay + w * 0.92) / 2;
+  for (const side of [-1, 1]) {
+    const sx = x + side * switchX;
+    vb.bbox([sx, py - 0.044, pz + 0.05], [w * 0.105, 0.083, 0.02], 0.009, insert);
+    for (let i = 0; i < 3; i++) {
+      const sy = py + 0.005 - i * 0.044;
+      vb.bbox([sx, sy, pz + 0.072], [0.016, 0.012, 0.008], 0.004, trim);
+      vb.box([sx, sy, pz + 0.082], [0.011, 0.007, 0.004], i === 1 ? amber : mint);
+    }
+  }
+
+  if (o.sight) {
+    const mountY = py + 0.106, mountZ = pz + 0.032;
+    for (const side of [-1, 1]) {
+      vb.box([x + side * 0.044, mountY + 0.013, mountZ], [0.008, 0.023, 0.013], trim);
+    }
+    // Direct glass geometry keeps the small combiner out of the far LOD.
+    vb.glass.quad([[x - 0.044, mountY, mountZ], [x + 0.044, mountY, mountZ],
+      [x + 0.038, mountY + 0.071, mountZ + 0.016], [x - 0.038, mountY + 0.071, mountZ + 0.016]],
+      [[0, 0], [1, 0], [1, 1], [0, 1]], { color: [0.85, 0.95, 0.90], ao: 0.08 });
+  }
 }
 // a three-wheel landing gear part: legs and wheels hang from y top down to the ground at y 0
 function gearLeg(vb, x, z, top, r, w = 0.14) {

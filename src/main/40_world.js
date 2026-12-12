@@ -41,6 +41,8 @@ class World {
   constructor(pool, seed, features) {
     this.pool = pool; this.seed = seed >>> 0; this.features = features || {};
     this.gen = new WorldGen(this.seed, this.features);
+    const peak = this.gen.fxLookout();
+    U.uLookout.value.set(peak.x,peak.z);
     pool.init(this.seed, this.features);
     this.chunks = new Map(); this.edits = new Map(); this.results = []; this._cv = 0; this._lcx = 1e9; this._lcz = 1e9; this._lcv = -1; this._lc = undefined;
     this.genInflight = 0; this.meshInflight = 0; this.lodInflight = 0;
@@ -82,7 +84,9 @@ class World {
     for (const reg of this.sreg.values()) this._clearRegion(reg);
     this.sreg.clear();
     for (const m of this.lod) { for (const t of m.values()) this._freeLod(t); m.clear(); }
-    this.chunks.clear(); this._cv = (this._cv || 0) + 1; this.maskTex.dispose(); this.rainTex.dispose();
+    this.chunks.clear(); this._cv = (this._cv || 0) + 1; this.maskTex.dispose(); this.rainTex.dispose(); this.farTex.dispose();
+    for (const mat of [...this.lodMats, ...this.lodWaterMats]) mat.dispose();
+    this.results.length = 0;
   }
 
   chunk(cx, cz) {
@@ -144,7 +148,7 @@ class World {
   }
   _markDirty(cx, cz, urgent) {
     const c = this.chunk(cx, cz);
-    if (c) { c.dirty = true; if (urgent) c.urgent = true; }
+    if (c) { this._streamIdle = false; c.dirty = true; if (urgent) c.urgent = true; }
   }
   _wake(x, y, z) {
     for (const [dx, dy, dz] of [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) this.fluid.set((x + dx) + ',' + (y + dy) + ',' + (z + dz), [x + dx, y + dy, z + dz]);
@@ -227,7 +231,7 @@ class World {
     const ccx = Math.floor(px / 16), ccz = Math.floor(pz / 16);
     const key = ccx + ',' + ccz + ',' + viewDist;
     if (key !== this.ringKey) {
-      this.ringKey = key; this.centerX = ccx; this.centerZ = ccz; this.viewDist = viewDist;
+      this._streamIdle = false; this.ringKey = key; this.centerX = ccx; this.centerZ = ccz; this.viewDist = viewDist;
       this.ring = [];
       const R = viewDist + 1;
       for (let dz = -R - 1; dz <= R + 1; dz++) for (let dx = -R - 1; dx <= R + 1; dx++) {
@@ -238,6 +242,12 @@ class World {
       this._unload();
       this.maskDirty = true; this.rainDirty = true;
     }
+    // A stationary player should not scan thousands of loaded chunks twice per frame.
+    if (this._streamIdle) {
+      this._updateLOD(px, pz, viewDist, dirx, dirz);
+      this._updateFar(px, pz);
+      return;
+    }
     const maxGen = this.pool.workers.length + 2, maxMesh = this.pool.workers.length + 1;
     let missing = 0;
     for (const r of this.ring) {
@@ -245,7 +255,7 @@ class World {
       let c = this.chunks.get(k);
       const behind = r.d > 2 && (r.dx * dirx + r.dz * dirz) / r.d < -0.2 ? r.d * 0.8 : 0;
       if (!c) {
-        if (this.genInflight >= maxGen) continue;
+        if (this.genInflight >= maxGen) break;
         c = { cx, cz, key: k, blocks: null, meshed: false, dirty: false, urgent: false, pending: false, meshes: [], lights: [], entities: [], heightmap: null, lightVol: null, lightH: 0, version: 0, grass: null };
         this.chunks.set(k, c); this._cv++;
         this._requestGen(c, r.d + behind);
@@ -253,7 +263,7 @@ class World {
     }
     // meshing: urgent rebuilds first, then nearest
     for (const r of this.ring) {
-      if (r.d > viewDist + 0.5) continue;
+      if (r.d > viewDist + 0.5) break;
       const c = this.chunks.get(r.k);
       if (!c || !c.blocks) { missing++; continue; }
       if (c.meshed && !c.dirty) continue;
@@ -266,7 +276,8 @@ class World {
       this._requestMesh(c, nb, c.urgent ? -100 + r.d : 100 + r.d + behind);
     }
     this.missing = missing;
-    this._updateLOD(px, pz, viewDist);
+    this._streamIdle = !missing && !this.genInflight && !this.meshInflight && !this.results.length;
+    this._updateLOD(px, pz, viewDist, dirx, dirz);
     this._updateFar(px, pz);
   }
   _neighbors(c) {
@@ -286,7 +297,10 @@ class World {
       c.blocks = r.blocks; c.biomes = r.biomes;
       const e = this.edits.get(c.key);
       if (e) for (const [i, v] of e) c.blocks[i] = v;
-    }).catch(() => { this.genInflight--; });
+    }, () => {
+      this.genInflight--;
+      if (this.chunks.get(c.key) === c) { this.chunks.delete(c.key); this._cv++; this._streamIdle = false; }
+    });
   }
   _requestMesh(c, nb, priority) {
     c.pending = true; c.dirty = false; const urgent = c.urgent; c.urgent = false;
@@ -296,7 +310,9 @@ class World {
       if (this.disposed || this.chunks.get(c.key) !== c) return;
       // a chunk stays pending until its mesh is actually uploaded, so it is not requested twice
       if (urgent) { c.pending = false; this._applyMesh(c, r); } else this.results.push([c, r]);
-    }).catch(() => { this.meshInflight--; c.pending = false; });
+    }, () => {
+      this.meshInflight--; c.pending = false; c.dirty = true; this._streamIdle = false;
+    });
   }
   applyPending(budget) {
     let n = 0;
@@ -626,80 +642,112 @@ class World {
   }
 
   // ---------------------------------------------------------------- distant terrain
-  _updateLOD(px, pz, viewDist) {
+  _updateLOD(px, pz, viewDist, dirx = 0, dirz = 0) {
     if (!Materials.avg.length) return;
-    // BX perf: nothing to do while the camera stays in the same tiles and every tile is built
-    const lk = Math.floor(px / 128) + ',' + Math.floor(pz / 128) + ',' + Math.floor(px / 512) + ',' + Math.floor(pz / 512) + ',' + viewDist + ',' + Q.lodDist + ',' + Q.lodNear;
-    if (lk === this._lodKey && !this.lodPending && !this.lodInflight) return;
-    this._lodKey = lk;
-    const levels = [
-      { size: 128, cell: 2, k: Math.ceil((viewDist * 16 + Q.lodNear) / 128) },
-      { size: 512, cell: 6.4, k: Math.ceil(Q.lodDist / 512) },
-    ];
-    let rectA = null, pending = 0;
-    for (let li = 0; li < 2; li++) {
-      const L = levels[li], store = this.lod[li];
-      const tx = Math.floor(px / L.size), tz = Math.floor(pz / L.size);
-      const wanted = new Set();
-      let complete = true;
-      const list = [];
-      for (let dz = -L.k; dz <= L.k; dz++) for (let dx = -L.k; dx <= L.k; dx++) {
-        if (li === 1 && dx * dx + dz * dz > (L.k + 0.6) ** 2) continue;
-        list.push([dx * dx + dz * dz, tx + dx, tz + dz]);
-      }
-      list.sort((a, b) => a[0] - b[0]);
-      for (const [d2, ax, az] of list) {
-        const key = ax + ',' + az;
-        wanted.add(key);
-        let t = store.get(key);
-        if (!t) {
-          if (this.lodInflight >= Math.max(3, this.pool.workers.length - 2)) { complete = false; continue; }
-          t = { ready: false, mesh: null };
-          store.set(key, t);
-          this.lodInflight++;
-          this.pool.run({ type: 'lod', tx: ax, tz: az, size: L.size, cell: L.cell, colors: Materials.avg }, 150 + Math.sqrt(d2) * (li ? 18 : 6)).then((r) => {
-            this.lodInflight--;
-            if (this.disposed || store.get(key) !== t) return;
-            t.ready = true;
-            const m = r.mesh;
-            if (!m) return;
-            if (m.water) {
-              const wg = voxelGeometry(m.water);
-              wg.boundingBox = new THREE.Box3(V3(0, SEA - 2, 0), V3(L.size, SEA + 3, L.size)); wg.boundingSphere = new THREE.Sphere(); wg.boundingBox.getBoundingSphere(wg.boundingSphere);
-              const wm = new THREE.Mesh(wg, this.lodWaterMats[li]);
-              wm.position.set(ax * L.size, 0, az * L.size); wm.matrixAutoUpdate = false; wm.updateMatrix(); wm.matrixWorld.copy(wm.matrix); wm.matrixWorldAutoUpdate = false;
-              wm.renderOrder = 1 + li;
-              Pipeline.scenes.water.add(wm);
-              t.water = wm;
-            }
-            if (!m.n) return;
-            const g = new THREE.BufferGeometry();
-            g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
-            g.setAttribute('aNrm', new THREE.BufferAttribute(m.nrm, 4, true));
-            g.setAttribute('aCol', new THREE.BufferAttribute(m.col, 4, true));
-            g.setAttribute('aUv', new THREE.BufferAttribute(m.uv, 2, true));
-            g.setIndex(quadIndex(m.n / 4)); g.setDrawRange(0, m.n / 4 * 6);
-            g.boundingBox = new THREE.Box3(V3(0, m.minY - 1, 0), V3(L.size, m.maxY + 1, L.size));
-            g.boundingSphere = new THREE.Sphere(); g.boundingBox.getBoundingSphere(g.boundingSphere);
-            const mesh = new THREE.Mesh(g, this.lodMats[li]);
-            mesh.position.set(ax * L.size, 0, az * L.size); mesh.matrixAutoUpdate = false; mesh.updateMatrix(); mesh.matrixWorld.copy(mesh.matrix); mesh.matrixWorldAutoUpdate = false;
-            mesh.renderOrder = li;
-            Pipeline.scenes.lod.add(mesh);
-            t.mesh = mesh;
-          }).catch(() => { this.lodInflight--; });
+    const x = Math.floor(px / 128), z = Math.floor(pz / 128);
+    const fine = Math.ceil((viewDist * 16 + Q.lodNear) / 128), far = Math.ceil(Q.lodDist / 512);
+    const lk = x + ',' + z + ',' + fine + ',' + far;
+    if (lk !== this._lodKey) {
+      this._lodKey = lk;
+      // Build the schedule once per crossing. A coarse tile covers sixteen fine ones.
+      // The inner nine coarse tiles provide a continuous horizon while detail streams.
+      this._tileQueue = [];
+      this._fineLeft = 0;
+      this._fineRect = [(x - fine) * 128 + 2, (z - fine) * 128 + 2, (x + fine + 1) * 128 - 2, (z + fine + 1) * 128 - 2];
+      for (let li = 0; li < 2; li++) {
+        const size = li ? 512 : 128, k = li ? far : fine;
+        const tx = Math.floor(px / size), tz = Math.floor(pz / size);
+        const store = this.lod[li], wanted = new Set();
+        for (let dz = -k; dz <= k; dz++) for (let dx = -k; dx <= k; dx++) {
+          const d2 = dx * dx + dz * dz;
+          if (li && d2 > (k + 0.6) ** 2) continue;
+          const ax = tx + dx, az = tz + dz, key = ax + ',' + az;
+          wanted.add(key);
+          const t = store.get(key);
+          if (t && t.ready) continue;
+          if (!li) this._fineLeft++;
+          if (t) continue;
+          const rank = li ? (d2 <= 2 ? d2 * 0.55 : d2 * 2.2) : d2 + 0.25;
+          this._tileQueue.push({ li, ax, az, key, size, rank, dx, dz, dist: Math.sqrt(d2) });
         }
-        if (!t.ready) { complete = false; pending++; }
+        for (const [key, t] of store) if (!wanted.has(key)) { this._freeLod(t); store.delete(key); }
       }
-      for (const [key, t] of store) {
-        if (!wanted.has(key)) { this._freeLod(t); store.delete(key); }
-      }
-      if (li === 0) rectA = complete ? [(tx - L.k) * L.size, (tz - L.k) * L.size, (tx + L.k + 1) * L.size, (tz + L.k + 1) * L.size] : null;
+      this._lodHeading = null;
+      this._lodChanged = true;
     }
-    const hole = this.lodMats[1].uniforms.uHole.value;
-    const hk = rectA ? rectA.join(',') : '';
-    if (rectA) hole.set(rectA[0] + 2, rectA[1] + 2, rectA[2] - 2, rectA[3] - 2); else hole.set(0, 0, 0, 0);
-    if (hk !== this._holeKey || this._lodCount !== this.lod[0].size + this.lod[1].size * 1000 + this.lodInflight) { this._holeKey = hk; this._lodCount = this.lod[0].size + this.lod[1].size * 1000 + this.lodInflight; this._lodCull(); }
-    this.lodPending = pending;
+    // Adapt the forward bias from 4c5459c to the mixed-resolution queue.
+    // Reorder on turns without rebuilding tiles, even if the player stays in one chunk.
+    if (this._tileQueue.length) {
+      const heading = dirx || dirz ? Math.round(Math.atan2(dirz, dirx) * 8 / Math.PI) : 20;
+      if (this._lodHeading !== heading) {
+        this._lodHeading = heading;
+        for (const job of this._tileQueue) {
+          const dot = job.dist ? (job.dx * dirx + job.dz * dirz) / job.dist : 1;
+          job.order = job.rank * (1 + .7 * Math.max(0, -dot)) ** 2;
+        }
+        this._tileQueue.sort((a, b) => b.order - a.order);
+      }
+    }
+    if (this._lodChanged) {
+      this._lodChanged = false;
+      const hole = this.lodMats[1].uniforms.uHole.value;
+      if (!this._fineLeft) hole.set(...this._fineRect);
+      else hole.set(0, 0, 0, 0);
+      this._lodCull();
+    }
+    const limit = Math.max(2, this.pool.workers.length - 2);
+    while (this._tileQueue.length && this.lodInflight < limit) {
+      const job = this._tileQueue.pop();
+      const { li, ax, az, key, size, rank } = job;
+      const store = this.lod[li], t = { ready: false, mesh: null };
+      store.set(key, t);
+      this.lodInflight++;
+      // Reserve time for nearby chunk generation ahead of peripheral terrain.
+      const priority = rank < 2 ? 145 : 210 + Math.sqrt(rank);
+      this.pool.run({ type: 'lod', tx: ax, tz: az, size, cell: li ? 6.4 : 2, colors: Materials.avg }, priority).then((r) => {
+        if (this.disposed || store.get(key) !== t) return;
+        this._installLod(t, job, r);
+        t.ready = true;
+        if (!li) this._fineLeft--;
+        this._lodChanged = true;
+      }).catch((error) => {
+        if (this.disposed || store.get(key) !== t) return;
+        this._freeLod(t); store.delete(key);
+        this._tileQueue.unshift(job);
+        console.warn('Retrying terrain tile', key, error);
+      }).finally(() => { this.lodInflight--; });
+    }
+    this.lodPending = this._tileQueue.length + this.lodInflight;
+  }
+  _installLod(t, { li, ax, az, size }, r) {
+    const m = r.mesh;
+    if (!m) return;
+    if (m.n && (m.col.length !== m.n * 4 || m.uv.length !== m.n * 2 || m.nrm.length !== m.n * 4)) {
+      throw new Error('Incomplete distant terrain attributes');
+    }
+    if (m.water) {
+      const wg = voxelGeometry(m.water);
+      wg.boundingBox = new THREE.Box3(V3(0, SEA - 2, 0), V3(size, SEA + 3, size)); wg.boundingSphere = new THREE.Sphere(); wg.boundingBox.getBoundingSphere(wg.boundingSphere);
+      const wm = new THREE.Mesh(wg, this.lodWaterMats[li]);
+      wm.position.set(ax * size, 0, az * size); wm.matrixAutoUpdate = false; wm.updateMatrix(); wm.matrixWorld.copy(wm.matrix); wm.matrixWorldAutoUpdate = false;
+      wm.renderOrder = 1 + li;
+      Pipeline.scenes.water.add(wm);
+      t.water = wm;
+    }
+    if (!m.n) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
+    g.setAttribute('aNrm', new THREE.BufferAttribute(m.nrm, 4, true));
+    g.setAttribute('aCol', new THREE.BufferAttribute(m.col, 4, true));
+    g.setAttribute('aUv', new THREE.BufferAttribute(m.uv, 2, true));
+    g.setIndex(quadIndex(m.n / 4)); g.setDrawRange(0, m.n / 4 * 6);
+    g.boundingBox = new THREE.Box3(V3(0, m.minY - 1, 0), V3(size, m.maxY + 1, size));
+    g.boundingSphere = new THREE.Sphere(); g.boundingBox.getBoundingSphere(g.boundingSphere);
+    const mesh = new THREE.Mesh(g, this.lodMats[li]);
+    mesh.position.set(ax * size, 0, az * size); mesh.matrixAutoUpdate = false; mesh.updateMatrix(); mesh.matrixWorld.copy(mesh.matrix); mesh.matrixWorldAutoUpdate = false;
+    mesh.renderOrder = li;
+    Pipeline.scenes.lod.add(mesh);
+    t.mesh = mesh;
   }
   _freeLod(t) {
     if (t.water) { Pipeline.scenes.water.remove(t.water); t.water.geometry.index = null; t.water.geometry.dispose(); t.water = null; }

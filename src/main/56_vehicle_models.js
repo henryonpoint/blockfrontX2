@@ -34,7 +34,8 @@ precision highp float; precision highp sampler2DArray;
 uniform sampler2DArray uAlbedoArr, uNormalArr, uExtraArr;
 uniform sampler2D uNoiseTex;
 uniform vec4 uLight;
-uniform vec3 uPaintA, uPaintB, uPaintC;
+uniform vec4 uLivery; uniform vec3 uAccent;
+uniform vec3 uPaintA, uPaintB, uPaintC, uAttitude;
 uniform vec4 uWear;     // x wear, y dirt, z damage (scorch), w camo amount
 uniform vec4 uTrack;    // x left scroll, y right scroll, z seed, w lamps on
 uniform float uHit, uTime, uFrame, uWetness, uSnow;
@@ -96,9 +97,33 @@ void main(){
       float b2 = smoothstep(0.53, 0.565, fbm3(lp * 0.6 + vec3(5.3, 1.1, 2.7) + seed));
       paint = mix(paint, uPaintB, b1 * camo); paint = mix(paint, uPaintC, b2 * camo);
     }
+    if (kind == 1 && uLivery.x > .5) {
+      vec3 q = lp * uLivery.ywz;
+      float x = abs(q.x);
+      float d;
+      if (uLivery.x < 1.5) {
+        d = x < .64 ? x - .30 : q.z + .62*q.y - .72;
+      } else if (uLivery.x < 2.5) {
+        d = x - .74 - .13*q.z;
+        paint = mix(paint,vec3(.77,.81,.81),.38*smoothstep(.8,.99,x));
+      } else if (uLivery.x < 3.5) {
+        d = (q.y - .073 - .048*q.z*q.z)*2.5;
+        paint = mix(paint,vec3(.10,.15,.21),1.-smoothstep(-.19,-.16,d));
+      } else if (uLivery.x < 4.5) {
+        d = q.z - .54 + q.y*.44;
+      } else d = (q.y - .35)*1.6;
+      // Ivory keyline and colored enamel separated by a narrow paint gap.
+      float aa = max(.001,fwidth(d)*.55);
+      float fade = 1. - smoothstep(.035,.16,aa);
+      float line = 1. - smoothstep(.014-aa,.014+aa,abs(d-.119));
+      float ink = 1. - smoothstep(.073-aa,.073+aa,abs(d));
+      paint = mix(mix(paint,vec3(.99,.93,.79),line*fade),uAccent,ink*fade);
+    }
     if (kind == 12) paint = vec3(0.16, 0.17, 0.15);
     albedo = srgbToLin(paint) * vTint.rgb * (0.94 + (big - 0.5) * 0.22 + (fine - 0.5) * 0.06);
-    rough = 0.5 + (fine - 0.5) * 0.18 + big * 0.12;
+    // Glossy enamel on civilian bodywork, flatter paint on camouflaged panels.
+    float enamel = (kind == 1 && camo < 0.01) ? 1.0 : 0.0;
+    rough = 0.48 - enamel * .19 + (fine - .5) * .1 + big * .08;
     metal = 0.0;
     // panel seams and rivet rows follow the model's metre-scaled UVs
     float ps = vPaint.y > 0.0 ? vPaint.y : 1.0;
@@ -108,13 +133,13 @@ void main(){
     vec2 f = fract(g + vec2(jit.y, 0.0) * step(0.5, fract(cell.y * 0.5)));
     vec2 fw = fwidth(g) * 1.2;
     vec2 dl = min(f, 1.0 - f);
-    float seamW = 0.012 / ps;
+    float seamW = mix(.008, .004, enamel) / ps;
     float seam = 1.0 - smoothstep(seamW, seamW + max(fw.x, fw.y) + 0.002, min(dl.x / 1.15, dl.y / 0.8));
     // a seam thinner than a pixel only darkens by the share of the pixel it covers (no wire-grid look far away),
     // and parts marked without panels (py < 0) get none
     seam *= clamp(seamW * 2.5 / max(max(fw.x, fw.y), 1e-4), 0.0, 1.0) * step(0.0, vPaint.y);
     float lineNear = 1.0 - smoothstep(0.0, 0.09, min(dl.x, dl.y));
-    if (vPaint.y >= 0.0 && kind != 14) {
+    if (vPaint.y >= 0.0 && kind != 14 && enamel < .5) {
       // rivets every ~9 cm a little in from each seam
       float rv = 0.0; vec2 rg = vec2(0.0);
       vec2 rs = vec2(0.09 / (ps * 1.15), 0.09 / (ps * 0.8));
@@ -132,7 +157,7 @@ void main(){
     float wearN = n3(lp * 9.0 + seed * 5.0) * 0.6 + n3(lp * 23.0) * 0.4;
     float wearMask = smoothstep(0.6, 0.66, wearN + lineNear * 0.18 + (kind == 14 ? 0.1 : 0.0) - (1.0 - uWear.x) * 0.45);
     float bare = smoothstep(0.66, 0.7, wearN + lineNear * 0.18 - (1.0 - uWear.x) * 0.45);
-    albedo = mix(albedo, srgbToLin(vec3(0.36, 0.2, 0.13)), wearMask * 0.8);
+    albedo = mix(albedo, srgbToLin(vec3(0.36, 0.2, 0.13)), wearMask * mix(.70,.25,enamel));
     albedo = mix(albedo, vec3(0.32, 0.31, 0.3), bare); metal = mix(metal, 0.85, bare); rough = mix(rough, 0.35, bare);
     // rain streaks run down from seams
     float streak = nz(vec2(lp.x * 3.1 + lp.z * 2.7, lp.y * 0.12 + seed)) * nz(vec2(lp.x * 9.0 - lp.z * 7.0, lp.y * 0.4));
@@ -144,12 +169,20 @@ void main(){
     albedo = vec3(0.022, 0.021, 0.02); rough = 0.86; metal = 0.0;
     float tread = vPaint.y;
     if (tread > 0.5) {
-      vec2 tq = vec2(vUv.x * 9.0, vUv.y * 4.0);
-      float lug = step(0.42, abs(fract(tq.x + abs(fract(tq.y) - 0.5) * 0.9) - 0.5));
-      float groove = 1.0 - lug;
-      ao *= 1.0 - groove * 0.55; albedo *= 1.0 - groove * 0.35;
-      bump += vec2(dFdx(lug), dFdy(lug)) * 0.0;
-    } else albedo *= 0.9 + fine * 0.2;
+      vec2 tq = vUv * vec2(10., 5.);
+      float phase = tq.x + abs(fract(tq.y) - .5) * .85;
+      float width = max(fwidth(phase), .015);
+      float edge = fract(phase) - .5;
+      float mask = 1. - smoothstep(.1, .48, width);
+      float groove = (1. - smoothstep(.08, .08 + width, abs(edge))) * mask;
+      ao *= 1. - .42 * groove;
+      bump.x += sign(edge) * .35 * groove;
+      rough -= .12 * (1. - groove);
+    } else {
+      float rib = sin(vUv.y * 370.) * (1. - smoothstep(.002, .012, fwidth(vUv.y)));
+      albedo *= 1. + (fine - .5) * .24 + rib * .06;
+      bump.y += .055 * rib;
+    }
     grime = 1.6;
   } else if (kind == 3 || kind == 4) {
     // ---- track: cast links with grousers, rolling with the vehicle
@@ -170,13 +203,15 @@ void main(){
     rough = 0.93; metal = 0.0; ao *= 0.85 + big * 0.15;
     grime = 1.0;
   } else if (kind == 6) {
-    albedo = vec3(0.012, 0.014, 0.016); rough = 0.04 + fine * 0.04; metal = 0.0;
+    float edge = 1. - abs(dot(N,normalize(cameraPosition-vWorld)));
+    albedo = mix(vec3(.009,.022,.029),vec3(.075,.15,.21),edge*edge);
+    rough = .08 + fine * .04; metal = .26;
   } else if (kind == 7) {
     // ---- instrument dial: black face, luminous ticks, bezel ring
     vec2 q = vPaint.zw - 0.5; float r = length(q);
     float ang = atan(q.x, q.y);
     if (r > 0.5) discard;
-    albedo = vec3(0.015); rough = 0.35; metal = 0.0;
+    albedo = mix(vec3(.024,.044,.047), vec3(.006,.012,.019), r*2.); rough = .23; metal = .0;
     float ticks = 0.0;
     float rel = (ang + 2.356) / 4.712;
     if (rel > 0.0 && rel < 1.0) {
@@ -186,13 +221,14 @@ void main(){
     }
     float style = vPaint.y;
     if (style > 1.5 && style < 2.5) { // artificial horizon ball
-      float hz = q.y + sin(uTime * 0.0) * 0.0;
+      float hz = dot(q, uAttitude.xy) + uAttitude.z;
       albedo = hz > 0.0 ? srgbToLin(vec3(0.15, 0.3, 0.55)) : srgbToLin(vec3(0.25, 0.16, 0.08));
-      ticks = step(abs(q.y), 0.012) * step(r, 0.42);
+      ticks = max(step(abs(hz), .009) * step(r,.42), step(abs(q.y), .014) * step(abs(q.x),.22));
     }
     if (style > 2.5 && rel > 0.82 && rel < 1.0 && r > 0.38 && r < 0.43) albedo = srgbToLin(vec3(0.6, 0.06, 0.03));
     albedo = mix(albedo, vec3(0.75, 0.72, 0.6), ticks);
-    emis = ticks * 1.6 * (0.3 + uTrack.w);
+    emis = ticks * 1.6 * (.55 + uTrack.w);
+    if (r > .424 && r < .445) { albedo=vec3(.09,.48,.52); emis=.85; }
     if (r > 0.45) { albedo = vec3(0.3, 0.29, 0.27); metal = 1.0; rough = 0.3; emis = 0.0; }
   } else if (kind == 8) {
     // ---- decals: invented insignia, stencilled numbers and hazard stripes
@@ -255,11 +291,11 @@ void main(){
   }
   // ---- grime: road dirt climbs up from below, dust settles on top faces
   if (grime > 0.0) {
-    float low = smoothstep(1.1, -0.1, lp.y);
+    float low = 1.0 - smoothstep(-.1, .94, lp.y);
     float dmask = sat(low * (0.55 + big * 0.9) + step(0.75, N.y) * smoothstep(0.55, 0.8, big) * 0.35) * uWear.y * min(grime, 1.4);
     if (grime > 1.5) dmask = max(dmask, (0.4 + fine * 0.5) * uWear.y);
     vec3 mud = srgbToLin(vec3(0.33, 0.28, 0.21)) * (0.8 + fine * 0.4);
-    albedo = mix(albedo, mud, dmask * 0.8); rough = mix(rough, 0.92, dmask); metal *= 1.0 - dmask;
+    albedo = mix(albedo, mud, dmask * 0.54); rough = mix(rough, 0.92, dmask); metal *= 1.0 - dmask;
     // snow sticks to upward faces
     float sn = uSnow * smoothstep(0.6, 0.9, N.y) * smoothstep(0.35, 0.6, big + fine * 0.3);
     albedo = mix(albedo, vec3(0.8, 0.83, 0.88), sn); rough = mix(rough, 0.7, sn); metal *= 1.0 - sn;
@@ -300,12 +336,12 @@ void main(){
   float grime = texture(uNoiseTex, vWorld.xz * 0.9 + vWorld.y * 0.7).a;
   vec3 behind = textureLod(uScene, suv + N.xy * 0.004, 0.0).rgb * srgbToLin(vTint.rgb);
   float nv = max(dot(N, V), 0.001);
-  float fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+  float fres = 0.095 + 0.905 * pow(1.0 - nv, 5.0);
   vec3 R = reflect(-V, N);
   float skyV = pow(sat(uLight.a), 2.0);
   vec3 refl = skyReflect(R, vWorld, skyV) + uLight.rgb * uLight.rgb * 0.3;
   if (uSSRSteps > 0) { vec4 hit = traceScreen(vWorld, R, noise); refl = mix(refl, hit.rgb, hit.a); }
-  vec3 col = mix(behind * (1.0 - vTint.a * 0.5), refl, fres);
+  vec3 col = mix(behind * vec3(.90,.97,1.) * (1.0 - vTint.a * 0.5), refl, fres);
   // scuffed perspex: faint haze lit by the sun
   float haze = smoothstep(0.55, 0.85, grime) * 0.06 + uDamage * smoothstep(0.4, 0.6, grime) * 0.5;
   col = mix(col, (shIrradiance(N) * skyV + uLightColor * max(dot(N, uLightDir), 0.0) * 0.1) * 0.35, haze);
@@ -322,7 +358,7 @@ const VMat = {
     this.ready = true;
     const u = Object.assign(uni('uAlbedoArr', 'uNormalArr', 'uExtraArr', 'uNoiseTex', 'uTime', 'uFrame'), {
       uLight: { value: V4(0, 0, 0, 1) }, uPaintA: { value: V3(0.3, 0.32, 0.2) }, uPaintB: { value: V3(0.2, 0.18, 0.12) }, uPaintC: { value: V3(0.1, 0.1, 0.08) },
-      uWear: { value: V4(0.5, 0.5, 0, 0) }, uTrack: { value: V4(0, 0, 0, 0) }, uHit: { value: 0 }, uWetness: { value: 0 }, uSnow: { value: 0 }, uPartOff: { value: V3() },
+      uLivery: {value: V4(0,0,0,0)}, uAccent: {value: V3()}, uAttitude: { value: V3(0,1,0) }, uWear: { value: V4(0.5, 0.5, 0, 0) }, uTrack: { value: V4(0, 0, 0, 0) }, uHit: { value: 0 }, uWetness: { value: 0 }, uSnow: { value: 0 }, uPartOff: { value: V3() },
     });
     this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: G_VEH_VERT, fragmentShader: G_VEH_FRAG, uniforms: u, side: THREE.DoubleSide });
     this.shadowMat = makeModelShadowMaterial();
@@ -339,6 +375,11 @@ const VMat = {
       if (!U2 || !L) return;
       U2.uLight.value.copy(L.light);
       if (U2.uPaintA) {
+        if (L.livery && !mesh.isInstancedMesh) { U2.uLivery.value.copy(L.livery); U2.uAccent.value.copy(L.accent); }
+        else U2.uLivery.value.set(0,0,0,0);
+        const q = L.rotation;
+        if (q) U2.uAttitude.value.set(2*(q.x*q.y+q.z*q.w),1-2*(q.x*q.x+q.z*q.z),.86*(q.x*q.w-q.y*q.z));
+        else U2.uAttitude.value.set(0,1,0);
         U2.uPaintA.value.copy(L.paintA); U2.uPaintB.value.copy(L.paintB); U2.uPaintC.value.copy(L.paintC);
         U2.uWear.value.set(L.wear, L.dirt, L.damage, L.camo); U2.uTrack.value.set(L.trackL, L.trackR, L.seed, L.lamps);
         U2.uHit.value = L.hit; U2.uWetness.value = U.uWetness.value * L.exposed; U2.uSnow.value = L.snow; U2.uPartOff.value.copy(mesh.userData.partOff);
@@ -366,14 +407,19 @@ class VB {
   // bevelled box: an octagonal-section loft so edges catch the light
   bbox(c, h, bev, o = {}, rot) {
     const b = Math.min(bev, h[0] * 0.9, h[1] * 0.9, h[2] * 0.45);
-    const ring = (z, k) => { const x = h[0] - b * (1 - k), y = h[1] - b * (1 - k); return [[x, h[1] - b + b * k - (h[1] - y), z], [x - b * k, h[1] - (1 - k) * b + 0, z], [-(x - b * k), h[1] - (1 - k) * b, z], [-x, h[1] - b + b * k - (h[1] - y), z], [-x, -(h[1] - b + b * k - (h[1] - y)), z], [-(x - b * k), -(h[1] - (1 - k) * b), z], [x - b * k, -(h[1] - (1 - k) * b), z], [x, -(h[1] - b + b * k - (h[1] - y)), z]]; };
+    const ring = (z, k) => {
+      const x = h[0] - b * (1 - k), y = h[1] - b * (1 - k);
+      const corner = Math.min(x * .8, y * .8, b * (.3 + .7 * k));
+      return [[x,y-corner,z],[x-corner,y,z],[-x+corner,y,z],[-x,y-corner,z],
+        [-x,-y+corner,z],[-x+corner,-y,z],[x-corner,-y,z],[x,-y+corner,z]];
+    };
     const rs = [ring(-h[2], 0), ring(-h[2] + b, 1), ring(h[2] - b, 1), ring(h[2], 0)].map((r) => r.map((p) => xform(p, c, rot)));
     return this.rings(rs, o);
   }
   // lathe: profile of [r, z] pairs revolved around the local Z axis, then placed with c and rot
   lathe(profile, seg, o = {}, c = [0, 0, 0], rot) {
     const rs = profile.map(([r, z]) => { const ring = []; for (let s = 0; s < seg; s++) { const a = (s / seg) * Math.PI * 2; ring.push(xform([Math.cos(a) * r, Math.sin(a) * r, z], c, rot)); } return ring; });
-    return this.rings(rs, o, [profile[0][0] > 0.001, profile[profile.length - 1][0] > 0.001]);
+    return this.rings(rs, o, o.kind === VK.tyre ? [false, false] : [profile[0][0] > 0.001, profile[profile.length - 1][0] > 0.001]);
   }
   cyl(c, r, len, seg, o = {}, rot) { return this.lathe([[r, -len / 2], [r, len / 2]], seg, o, c, rot); }
   // flat decal quad: centre, normal, up hint, size, emblem id
@@ -507,6 +553,12 @@ function wheelModel(vb, r, w, o = {}) {
   const rim = o.rimOpt || { kind: VK.paint, py: -1 };
   vb.lathe([[rr, -w * 0.4], [rr, w * 0.36], [rr * 0.62, w * 0.42], [rr * 0.3, w * 0.36], [0.001, w * 0.4]], 14, rim, [0, 0, 0], [0, Math.PI / 2, 0]);
   vb.lathe([[rr, -w * 0.4], [rr * 0.5, -w * 0.3], [0.001, -w * 0.32]], 12, rim, [0, 0, 0], [0, Math.PI / 2, 0]);
+  // A rolled outer lip and a recessed hub surround. Open profiles so the rim
+  // stays visible through the centre. Only the close wheel mesh needs them.
+  const lip = { kind: VK.steel, color: [.57,.58,.59], detail: true };
+  const profile = [[.90,.396],[.95,.446],[1.02,.452],[1.055,.408]];
+  vb.rings(profile.map(([radius,depth]) => Array.from({length:24}, (_,i) =>
+    [w*depth, Math.cos(i*Math.PI/12)*radius*rr, Math.sin(i*Math.PI/12)*radius*rr])), lip, [false,false]);
   if (!o.noBolts) for (let i = 0; i < (o.bolts || 6); i++) { const a = (i / (o.bolts || 6)) * Math.PI * 2; vb.cyl([w * 0.42, Math.cos(a) * rr * 0.42, Math.sin(a) * rr * 0.42], 0.018, 0.03, 6, { kind: VK.steel, color: [0.6, 0.58, 0.55], detail: true }, [0, Math.PI / 2, 0]); }
   vb.cyl([w * 0.44, 0, 0], rr * 0.18, 0.04, 10, { kind: VK.steel, color: [0.5, 0.48, 0.45], detail: true }, [0, Math.PI / 2, 0]);
 }
@@ -525,6 +577,14 @@ function crewModel(vb, o = {}) {
   for (const s of [-1, 1]) { vb.tube(arm.map((p) => [p[0] * s, p[1], p[2]]), [0.06, 0.055, 0.05], 8, cloth); vb.ellipsoid([arm[2][0] * s, arm[2][1], arm[2][2] - 0.03], [0.045, 0.05, 0.05], 6, 4, { layer: LAYER.leather, color: [0.35, 0.27, 0.2], kind: VK.plain }); }
   vb.box([0, 0.62, 0], [0.05, 0.04, 0.05], skin);
   vb.bbox([0, 0.76, 0], [0.1, 0.12, 0.11], 0.04, skin);                    // head
+  const mask = {kind:VK.plain, color:[.105,.145,.18],metal:.25,rough:.38};
+  vb.bbox([0,.715,-.061],[.108,.072,.087],.038,mask);
+  vb.bbox([0,.778,-.088],[.123,.042,.069],.034,{...mask,color:[.24,.54,.64],metal:.55,rough:.17});
+  for(const s of [-1,1]){
+    vb.bbox([s*.123,.76,0],[.028,.067,.048],.022,mask);
+    vb.tube([[s*.14,.565,.01],[s*.128,.52,-.14],[s*.094,.16,-.14]],.023,6,strap);
+    vb.bbox([s*.113,.428,-.156],[.03,.018,.012],.007,{kind:VK.plain,color:[.96,.63,.24]});
+  }
   vb.box([0, 0.75, -0.105], [0.07, 0.025, 0.012], { color: [0.08, 0.07, 0.06], rough: 0.5, detail: true });   // brow shadow / goggles
   vb.ellipsoid([0, 0.85, 0.01], [0.135, 0.09, 0.15], 12, 6, helm, (d) => (d[1] < -0.1 ? 0.0001 : 1));        // helmet
   vb.lathe([[0.15, 0], [0.155, 0.012]], 12, helm, [0, 0.84, 0.01], [Math.PI / 2, 0, 0]);
@@ -555,11 +615,35 @@ VModels.jeep = () => {
   }
   vb.box([0, H - 0.08, -1.72], [0.82, 0.05, 0.06], { kind: VK.steel, color: [0.35, 0.34, 0.32] });      // bumper
   vb.box([0, H - 0.04, 1.32], [0.7, 0.05, 0.05], { kind: VK.steel, color: [0.35, 0.34, 0.32] });
+  // Expedition cage, flared running boards and recessed amber markers.
+  const rail = {kind:VK.plain,color:[.19,.24,.26],metal:.52,rough:.38,detail:true};
+  const trim = {...rail,color:[.77,.79,.75],metal:.79};
+  const amber = {kind:VK.plain,color:[1,.53,.12],emissive:.72,detail:true};
+  vb.tube([[-.37,.49,-1.8],[-.32,.81,-1.83],[-.25,.87,-1.83],[.25,.87,-1.83],[.32,.81,-1.83],[.37,.49,-1.8]],.033,8,rail);
+  vb.bbox([0,.46,-1.7],[.38,.093,.09],.038,rail);
+  for(const s of [-1,1]){
+    vb.bbox([s*.8,.52,-.1],[.115,.035,.48],.022,rail);
+    vb.tube([[s*.72,.55,-.57],[s*.91,.54,-.46],[s*.91,.54,.28],[s*.72,.55,.38]],.025,7,trim);
+    vb.bbox([s*.711,.786,-1.666],[.106,.042,.03],.017,rail);
+    vb.box([s*.711,.786,-1.7],[.082,.022,.007],amber);
+    vb.bbox([s*.58,.55,-1.747],[.098,.088,.061],.034,rail);
+    vb.cyl([s*.58,.55,-1.813],.052,.025,12,trim);
+    vb.cyl([s*.58,.55,-1.829],.038,.009,12,amber);
+    vb.lathe([[.104,0],[.118,.013],[.118,.03],[.103,.034],[.092,.031]],18,trim,[s*.42,.94,-1.67],[0,Math.PI,0]);
+    vb.tube([[s*.66,1.92,.76],[s*.68,1.92,.17],[s*.68,1.92,-.59]],.027,8,rail);
+    vb.tube([[s*.69,1.24,-.66],[s*.83,1.32,-.61]],.016,6,rail);
+    vb.bbox([s*.84,1.37,-.6],[.083,.064,.035],.026,rail);
+    vb.box([s*.84,1.37,-.56],[.067,.048,.005],trim);
+    for(const z of [-1.34,-.93]) vb.bbox([s*.62,1.05,z],[.015,.077,.024],.008,rail);
+  }
+  vb.lathe([[.15,-.1],[.272,-.1],[.31,-.06],[.31,.06],[.272,.1],[.15,.1],[.15,-.1]],20,{kind:VK.tyre,detail:true},[-.14,1.01,1.425]);
+  vb.cyl([-.14,1.01,1.46],.16,.1,14,trim);
+  vb.cyl([-.14,1.01,1.51],.095,.04,12,rail);
   // windscreen frame and glass
   const wy = H + 0.55, wz = -0.68;
-  vb.box([0, wy + 0.02, wz], [0.7, 0.025, 0.03], P); vb.box([0, wy + 0.5, wz + 0.05], [0.7, 0.025, 0.03], P);
-  for (const s of [-1, 1]) vb.box([s * 0.69, wy + 0.26, wz + 0.025], [0.025, 0.26, 0.03], P);
-  vb.glassQuad([[-0.66, wy + 0.04, wz], [0.66, wy + 0.04, wz], [0.66, wy + 0.48, wz + 0.05], [-0.66, wy + 0.48, wz + 0.05]]);
+  vb.box([0, wy + 0.02, wz], [0.7, 0.025, 0.03], P); vb.box([0, wy + 0.74, wz + 0.05], [0.7, 0.025, 0.03], P);
+  for (const s of [-1, 1]) vb.box([s * 0.69, wy + 0.38, wz + 0.025], [0.025, 0.38, 0.03], P);
+  vb.glassQuad([[-0.66, wy + 0.04, wz], [0.66, wy + 0.04, wz], [0.66, wy + 0.72, wz + 0.05], [-0.66, wy + 0.72, wz + 0.05]]);
   // seats, dash, wheel
   const seat = { layer: LAYER.leather, color: [0.36, 0.3, 0.22], kind: VK.plain };
   for (const s of [-1, 1]) { vb.bbox([s * 0.35, H + 0.38, -0.05], [0.24, 0.07, 0.24], 0.05, seat); vb.bbox([s * 0.35, H + 0.68, 0.2], [0.23, 0.26, 0.06], 0.05, seat); }
@@ -613,7 +697,16 @@ VModels.truck = () => {
     vb.bbox([s * 0.93, H + 0.12, -2.2], [0.28, 0.06, 0.62], 0.04, P);         // fenders
     vb.lathe([[0.12, 0], [0.13, 0.04], [0.001, 0.07]], 14, { kind: VK.lamp, color: [1, 0.95, 0.85], emissive: 18 }, [s * 0.8, H + 0.35, -2.75], [0, Math.PI, 0]);
   }
-  vb.bbox([0, H + 0.95, -1.25], [1.0, 0.55, 0.42], 0.06, P);                     // cab
+  // A hollow cab with an actual windscreen opening.
+  vb.bbox([0,H+.67,-1.25],[1,.27,.42],.04,P);
+  vb.box([0,H+1.2,-.855],[1,.3,.025],P);
+  vb.box([0,H+.96,-1.64],[.98,.04,.04],{kind:VK.interior});
+  for(const side of [-1,1]) {
+    for(const z of [-1.64,-.92]) vb.box([side*.959,H+1.21,z],[.042,.3,.038],P);
+    vb.box([side*.98,H+1.44,-1.25],[.021,.049,.395],P);
+    vb.bbox([side*.5,H+.79,-.97],[.29,.34,.058],.028,{kind:VK.canvas,color:[.29,.24,.17]});
+    vb.box([side*1.01,H+.82,-1.05],[.014,.018,.078],{kind:VK.steel,detail:true});
+  }
   vb.bbox([0, H + 1.53, -1.25], [1.02, 0.04, 0.46], 0.02, P);                    // roof lip
   vb.glassQuad([[-0.9, H + 1.0, -1.68], [0.9, H + 1.0, -1.68], [0.88, H + 1.42, -1.66], [-0.88, H + 1.42, -1.66]]);
   for (const s of [-1, 1]) vb.glassQuad([[s * 1.005, H + 1.0, -1.55], [s * 1.005, H + 1.0, -1.0], [s * 1.005, H + 1.4, -1.0], [s * 1.005, H + 1.4, -1.55]]);
@@ -622,8 +715,8 @@ VModels.truck = () => {
   vb.box([0, H + 0.6, -1.1], [0.9, 0.04, 0.3], { kind: VK.interior });
   vb.gauge([-0.5, H + 1.0, -1.625], [0, 0, 1], [0, 1, 0], 0.05, 0); vb.gauge([-0.36, H + 1.0, -1.625], [0, 0, 1], [0, 1, 0], 0.04, 3);
   vb.lathe([[0.2, -0.012], [0.22, 0], [0.2, 0.012]], 18, { color: [0.08, 0.08, 0.07], rough: 0.5 }, [-0.5, H + 1.08, -1.4], [-1.0, 0, 0]);
-  vb.decal([1.005, H + 0.95, -1.25], [1, 0, 0], [0, 1, 0], [0.5, 0.5], 1);
-  vb.decal([-1.005, H + 0.95, -1.25], [-1, 0, 0], [0, 1, 0], [0.5, 0.5], 1);
+  vb.decal([1.005, H + 0.68, -1.25], [1, 0, 0], [0, 1, 0], [0.5, 0.5], 1);
+  vb.decal([-1.005, H + 0.68, -1.25], [-1, 0, 0], [0, 1, 0], [0.5, 0.5], 1);
   // cargo bed with wooden slat sides and a canvas tilt over hoops
   vb.box([0, H + 0.12, 0.85], [1.1, 0.06, 1.9], { kind: VK.deck, color: [0.75, 0.68, 0.55] });
   for (const s of [-1, 1]) { vb.box([s * 1.09, H + 0.42, 0.85], [0.03, 0.26, 1.9], { kind: VK.deck, color: [0.75, 0.68, 0.55] }); for (let i = 0; i < 6; i++) vb.box([s * 1.12, H + 0.42, -0.95 + i * 0.72], [0.02, 0.28, 0.035], { kind: VK.paint, py: -1, detail: true }); }

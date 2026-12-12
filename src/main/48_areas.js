@@ -33,7 +33,7 @@ const AREA_BLURBS = {
       try { const p = Game.player, g = Game.world && Game.world.gen; if (p && g && g.fxHalf && Game.state !== 'title') return window.Areas && Areas.current() === 'fareast' ? g.fxHalf(p.pos.x, p.pos.z) : 'Modern'; } catch (e) { /* menus */ }
       return 'Ancient and Modern';
     },
-    blurb: 'Misty mountains under a great rampart, an old town of curved roofs, a pagoda and a castle; across the river the neon towers of Lumen Bay.',
+    blurb: 'Explore the lantern markets of Kiyoshan, cross the river into Lumen Bay and climb Lantern Peak for a view over the towers.',
   },
   moon: { era: 'Future', blurb: 'Selene Base under a black sky: domes, landing pads, a helium mine, and the Earth overhead.' },
 };

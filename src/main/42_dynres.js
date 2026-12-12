@@ -113,7 +113,7 @@ BX.register(DynRes);
 // first launch: choose a preset from the GPU name (Settings.load already applied a saved choice or ?preset=)
 function pickDefaultPreset() {
   let saved = null;
-  try { saved = JSON.parse(localStorage.getItem('ashlar.settings') || 'null'); } catch (e) { saved = null; }
+  try { saved = JSON.parse(localStorage.getItem('bfx2.settings') || 'null'); } catch (e) { saved = null; }
   if ((saved && saved.preset) || QS.get('preset') || DEMO) return null;
   let name = '';
   try {

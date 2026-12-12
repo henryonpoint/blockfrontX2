@@ -511,9 +511,13 @@ const Weapons = {
   // BX hook: called by ASHLAR's Viewmodel.update every frame; true hides ASHLAR's own hand
   viewmodel(player, dt) {
     const d = this.held();
+    if (window.VEH && VEH.seated) { this.root.visible = false; return true; }
     if (!d || player.dead) { this.root.visible = false; Pipeline.vmCamera.fov = 56; return false; }
     const vm = this._vm(d.key), info = vm.info, st = this.st, cam = Pipeline.camera;
-    for (const v of this.vms.values()) v.group.visible = v === vm;
+    if (this._displayed !== vm) {
+      if (this._displayed) this._displayed.group.visible = false;
+      vm.group.visible = true; this._displayed = vm;
+    }
     const scoped = d.scope && this.aimT > 0.88 && st.boltT < 0;
     this.root.visible = !scoped;
     this.root.position.copy(cam.position); this.root.quaternion.copy(cam.quaternion);
@@ -532,11 +536,16 @@ const Weapons = {
     if (melee) { hx = 0.2; hy = -0.24; hz = -0.4; rx = info.rh.axisZ ? 0.05 : 0.55; ry = info.rh.axisZ ? 0.12 : -0.15; rz = info.rh.axisZ ? 0 : -0.25; }
     if (thrown) { hx = 0.16; hy = -0.17; hz = -0.32; rx = 0.2; }
     if (info.bow) { hx = -0.07; hy = -0.06; hz = -0.62; rz = 0.3; ry = 0.1; }
+    // Keep the idle silhouette low, including on narrower displays.
+    const margin = clamp((cam.aspect - 1) / .6, 0, 1);
+    hx += (info.bow ? -.058 : .035) * (.55 + margin * .45);
+    hy -= info.bow ? .07 : d.heavy ? .054 : .037;
+    hz -= d.heavy ? .075 : .045;
     // aim down sights: the sight line goes through the screen centre and the pose has no tilt, so the sights sit
     // exactly where the shot goes; nothing of the model may rise above that line in front of the rear sight
     rx *= 1 - ae; ry *= 1 - ae; rz *= info.bow ? 1 - ae * 0.6 : 1 - ae;
     const ads = this._adsLine(vm);
-    let ax = -(info.sightX || 0), ay = -ads.y, az = -ads.z;
+    let ax = -(info.sightX || 0), ay = -ads.y, az = -ads.z - .045;
     // weapons fired from the hip even when aiming (rotary gun, mortar): pull in a little and zoom, never cover the centre
     if (d.mortar || d.model === 'minigun') { ax = hx * 0.8; ay = hy - 0.03; az = hz + 0.02; }
     let x = lerp(hx, ax, ae), y = lerp(hy, ay, ae), z = lerp(hz, az, ae);
@@ -553,6 +562,10 @@ const Weapons = {
     // equip raise
     const e = this.equipT, eq = 1 - e * e * (3 - 2 * e);
     y -= eq * 0.3; rx -= eq * 0.6;
+    // Wrist follows the lift, then settles. Keep the sight picture still.
+    const carry = (1 - ae) * (Settings.bob ? 1 : 0);
+    rz += carry * (0.17 * eq + 0.026 * Math.sin(ph) * bob + this._sx * 0.85);
+    x += carry * (0.035 * eq - 0.008 * Math.sin(Math.PI * e));
     // reload choreography
     const R = st.reloadT >= 0 ? clamp(st.reloadT / d.reload, 0, 1) : -1;
     let magOff = 0, magDown = 0, lhx = 0, lhy = 0, lhz = 0;
@@ -611,7 +624,7 @@ const Weapons = {
     this.light.x = lerp(this.light.x, l[0], k); this.light.y = lerp(this.light.y, l[1], k); this.light.z = lerp(this.light.z, l[2], k); this.light.w = lerp(this.light.w, l[3], k);
     if (flashing) { this.light.x = Math.min(1, this.light.x + 0.5); this.light.y = Math.min(1, this.light.y + 0.32); this.light.z = Math.min(1, this.light.z + 0.12); }
     this.gunMat.uniforms.uWetness.value = U.uRain.value * 0.5 * l[3]; this.skinMat.uniforms.uWetness.value = this.gunMat.uniforms.uWetness.value;
-    Pipeline.vmCamera.fov = lerp(56, d.scope ? 50 : 48, ae);
+    Pipeline.vmCamera.fov = lerp(62, d.scope ? 54 : 56, ae);
     return true;
   },
   // ---------------------------------------------------------------- camera: aim zoom, recoil kick, shake

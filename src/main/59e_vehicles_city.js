@@ -14,10 +14,17 @@ function vCarBody(vb, st, P, glass, gtint = [0.42, 0.47, 0.5]) {
     if (rings.length > 3) vb.tube(rings.slice(1, -1).map((r) => r[5]), 0.03, 5, P);   // roof spine over the roof only, never down the windscreen
   }
 }
-function vCarLights(vb, H, zf, zr, xw, y = 0.5) {
+function vCarLights(vb, H, zf, zr, xw, y, vertical = false) {
+  const housing = { kind: VK.plain, color: [0.065, 0.071, 0.078], rough: 0.43 };
+  const white = { kind: VK.lamp, color: [1, 0.96, 0.9], emissive: 8 };
+  const red = { kind: VK.lamp, color: [1, 0.12, 0.06], emissive: 3 };
   for (const s of [-1, 1]) {
-    vb.lathe([[0.1, 0], [0.11, 0.02], [0.001, 0.03]], 12, { kind: VK.lamp, color: [1, 0.96, 0.9], emissive: 12 }, [s * xw, H + y, zf], [0, Math.PI, 0]);
-    vb.box([s * xw, H + y + 0.03, zr], [0.15, 0.05, 0.02], { kind: VK.lamp, color: [1, 0.12, 0.06], emissive: 3 });
+    vb.bbox([s * xw, H + y, zf], [0.17, 0.093, 0.035], 0.022, housing);
+    vb.box([s * xw, H + y + 0.034, zf - 0.038], [0.145, 0.021, 0.013], white);
+    vb.box([s * (xw + 0.05), H + y - 0.023, zf - 0.038], [0.071, 0.024, 0.013], { ...white, emissive: 12, detail: true });
+    vb.bbox([s * xw, H + y + 0.03, zr], vertical ? [0.105, 0.19, 0.036] : [0.18, 0.09, 0.036], 0.023, housing);
+    vb.box([s * xw, H + y + 0.046, zr + 0.04], vertical ? [0.04, 0.145, 0.012] : [0.149, 0.022, 0.012], red);
+    vb.box([s * xw, H + y - (vertical ? 0.11 : 0.014), zr + 0.04], [0.067, 0.017, 0.012], { ...white, emissive: 1, detail: true });
   }
 }
 function vCarInterior(vb, H, z, wheelX = -0.38, gauges = true) {
@@ -62,7 +69,7 @@ VModels.sportscar = () => {
   const vb = new VB(), P = { kind: VK.paint, py: -1 }, D = { color: [0.05, 0.05, 0.05], rough: 0.55 };
   // stations: z, sill y0, shoulder y, deck top y, lower half width, shoulder half width, deck half width
   const S = [
-    [-2.32, 0.24, 0.40, 0.46, 0.70, 0.80, 0.58], [-2.05, 0.18, 0.50, 0.58, 0.78, 0.95, 0.66], [-1.35, 0.16, 0.62, 0.72, 0.78, 0.99, 0.70],
+    [-2.32, 0.24, 0.42, 0.47, 0.70, 0.83, 0.58], [-2.05, 0.18, 0.53, 0.59, 0.78, 0.96, 0.66], [-1.35, 0.16, 0.66, 0.73, 0.78, 1.02, 0.70],
     [-0.45, 0.16, 0.68, 0.80, 0.80, 0.99, 0.72], [0.55, 0.16, 0.71, 0.84, 0.80, 0.99, 0.74], [1.35, 0.16, 0.74, 0.88, 0.80, 1.0, 0.76],
     [1.95, 0.18, 0.72, 0.84, 0.78, 0.98, 0.72], [2.32, 0.26, 0.66, 0.74, 0.70, 0.90, 0.66],
   ];
@@ -87,13 +94,20 @@ VModels.sportscar = () => {
     vb.tube(arc, 0.035, 5, D);
   }
   // light strips: a thin blade across the nose, a full-width bar at the tail
-  for (const s of [-1, 1]) vb.box([s * 0.55, 0.47, -2.3], [0.24, 0.018, 0.02], { kind: VK.lamp, color: [1, 0.97, 0.92], emissive: 10 });
-  vb.box([0, 0.69, 2.33], [0.62, 0.02, 0.012], { kind: VK.lamp, color: [1, 0.08, 0.04], emissive: 3 });
+  for (const s of [-1, 1]) {
+    vb.bbox([s * 0.55, 0.443, -2.32], [0.25, 0.042, 0.026], 0.02, D, [0, -s * 0.10, s * 0.08]);
+    vb.box([s * 0.55, 0.45, -2.351], [0.21, 0.012, 0.012], { kind: VK.lamp, color: [1, 0.97, 0.92], emissive: 10 });
+    vb.box([s * 0.73, 0.42, -2.353], [0.044, 0.009, 0.01], { kind: VK.lamp, color: [1, 0.53, 0.12], emissive: 2, detail: true });
+    vb.bbox([s * 0.83, 0.23, 0.02], [0.085, 0.045, 0.88], 0.025, D);
+  }
+  vb.bbox([0, 0.68, 2.323], [0.82, 0.052, 0.028], 0.016, D);
+  vb.box([0, 0.69, 2.357], [0.76, 0.016, 0.012], { kind: VK.lamp, color: [1, 0.08, 0.04], emissive: 3 });
   // a split intake low in the nose, side intakes behind the doors, a rear diffuser and a ducktail lip
   vb.box([0, 0.26, -2.31], [0.5, 0.06, 0.012], D);
+  vb.bbox([0, 0.224, -2.31], [0.78, 0.029, 0.115], 0.02, D);
   for (const s of [-1, 1]) vb.box([s * 0.805, 0.4, 0.95], [0.012, 0.1, 0.32], D);
-  for (let i = -3; i <= 3; i++) vb.box([i * 0.14, 0.2, 2.31], [0.012, 0.06, 0.08], D);
-  vb.box([0, 0.75, 2.27], [0.64, 0.012, 0.08], P);
+  for (let i = -3; i <= 3; i++) vb.box([i * 0.14, 0.2, 2.31], [0.012, 0.06, 0.08], { ...D, detail: true });
+  vb.bbox([0, 0.763, 2.27], [0.76, 0.038, 0.115], 0.026, P, [-0.19, 0, 0]);
   for (const s of [-1, 1]) { vb.box([s * 0.22, 0.22, 2.36], [0.06, 0.04, 0.04], { kind: VK.exhaust }); vb.box([s * 0.82, 0.83, -0.25], [0.09, 0.04, 0.06], P); }   // pipes, mirrors
   vCarInterior(vb, 0.2, 0.25);
   vb.decal([0, 0.79, -1.3], [0, 1, 0.2], [0, 0, -1], [0.32, 0.32], 1);
@@ -106,18 +120,32 @@ VModels.sportscar = () => {
 VModels.pickup = () => {
   const vb = new VB(), P = { kind: VK.paint, py: -1 };
   const H = 0.55;
+  const clad = { kind: VK.plain, color: [0.079, 0.086, 0.09], rough: 0.66 };
+  const satin = { kind: VK.steel, color: [0.42, 0.43, 0.42], rough: 0.32 };
   vCarBody(vb, [[-2.55, 0.72, 0.2, 0.2, H + 0.45, 3], [-2.35, 0.9, 0.3, 0.26, H + 0.48, 3.4], [-1.0, 0.95, 0.36, 0.26, H + 0.5, 3.6], [0.1, 0.96, 0.36, 0.26, H + 0.5, 3.6]], P,
     [[-1.0, 0.88, H + 0.86, H + 0.9], [-0.6, 0.86, H + 0.86, H + 1.42], [0.05, 0.85, H + 0.86, H + 1.45], [0.12, 0.85, H + 0.86, H + 0.9]]);
   // the load bed with its tailgate
-  for (const s of [-1, 1]) vb.box([s * 0.93, H + 0.62, 1.3], [0.04, 0.38, 1.2], P);
+  for (const s of [-1, 1]) {
+    vb.bbox([s * 0.91, H + 0.62, 1.3], [0.071, 0.38, 1.2], 0.048, P);
+    vb.box([s * 0.91, H + 1.0, 1.32], [0.078, 0.029, 1.16], clad);
+    vb.bbox([s * 0.93, H + 0.18, -0.25], [0.10, 0.067, 0.63], 0.044, clad);
+    vb.box([s * 0.975, H + 0.238, -0.25], [0.045, 0.012, 0.57], { ...satin, detail: true });
+    vb.bbox([s * 0.97, H + 1.02, -0.76], [0.105, 0.051, 0.087], 0.025, clad);
+    vb.box([s * 0.95, H + 0.71, -0.32], [0.025, 0.018, 0.096], { ...satin, detail: true });
+    vWheelFlare(vb, s * 0.89, 0.42, -1.6, 0.53, 0.20, clad);
+    vWheelFlare(vb, s * 0.92, 0.42, 1.45, 0.53, 0.19, clad);
+  }
   vb.box([0, H + 0.62, 2.48], [0.97, 0.38, 0.04], P); vb.box([0, H + 0.62, 0.12], [0.97, 0.38, 0.04], P);
   vb.box([0, H + 0.28, 1.3], [0.92, 0.03, 1.2], { kind: VK.steel, color: [0.25, 0.25, 0.24] });
   for (let i = 0; i < 6; i++) vb.box([-0.75 + i * 0.3, H + 0.32, 1.3], [0.03, 0.015, 1.18], { kind: VK.steel, color: [0.35, 0.35, 0.33], detail: true });
   vb.tube([[-0.85, H + 1.2, 0.18], [-0.85, H + 1.35, 0.25], [0.85, H + 1.35, 0.25], [0.85, H + 1.2, 0.18]], 0.035, 6, { kind: VK.steel, color: [0.15, 0.15, 0.15] });   // roll bar
-  vCarLights(vb, H, -2.52, 2.5, 0.68, 0.45);
+  vCarLights(vb, H, -2.56, 2.525, 0.68, 0.47, true);
   vb.box([0, H + 0.42, -2.56], [0.7, 0.18, 0.02], { color: [0.08, 0.08, 0.08] }); for (let i = -3; i <= 3; i++) vb.box([i * 0.18, H + 0.42, -2.58], [0.05, 0.14, 0.01], { kind: VK.steel, color: [0.5, 0.5, 0.48], detail: true });
-  vb.box([0, H + 0.1, -2.6], [0.95, 0.1, 0.07], { kind: VK.steel, color: [0.45, 0.45, 0.43] }); vb.box([0, H + 0.12, 2.55], [0.95, 0.1, 0.07], { kind: VK.steel, color: [0.45, 0.45, 0.43] });
-  for (const s of [-1, 1]) { vb.bbox([s * 0.95, H + 0.15, -1.6], [0.1, 0.2, 0.5], 0.05, { color: [0.07, 0.07, 0.07], rough: 0.8 }); vb.bbox([s * 0.97, H + 0.15, 1.45], [0.1, 0.2, 0.5], 0.05, { color: [0.07, 0.07, 0.07], rough: 0.8 }); }
+  vb.bbox([0, H + 0.13, -2.57], [0.94, 0.125, 0.13], 0.06, clad);
+  vb.bbox([0, H + 0.09, -2.68], [0.52, 0.078, 0.08], 0.034, satin);
+  vb.bbox([0, H + 0.16, 2.51], [0.95, 0.11, 0.16], 0.063, clad);
+  vb.box([0, H + 0.255, 2.59], [0.57, 0.021, 0.086], satin);
+  vb.bbox([0, H + 0.81, 2.53], [0.21, 0.047, 0.018], 0.012, clad);
   vCarInterior(vb, H, -0.3);
   const wheels = [];
   for (const [x, z, steer] of [[-0.9, -1.6, 1], [0.9, -1.6, 1], [-0.92, 1.45, 0], [0.92, 1.45, 0]]) wheels.push({ x, y: 0.42, z, r: 0.42, w: 0.3, steer, drive: 1 });
@@ -128,6 +156,8 @@ VModels.pickup = () => {
 VModels.interceptor = () => {
   const vb = new VB(), P = { kind: VK.paint, py: -1 };
   const H = 0.4;
+  const guard = { kind: VK.plain, color: [0.062, 0.067, 0.074], rough: 0.55 };
+  const metal = { kind: VK.steel, color: [0.31, 0.33, 0.35], rough: 0.34 };
   vCarBody(vb, [[-2.45, 0.6, 0.14, 0.14, H + 0.36, 2.6], [-2.25, 0.88, 0.26, 0.22, H + 0.38, 3.2], [-1.0, 0.94, 0.34, 0.24, H + 0.4, 3.6], [0.8, 0.95, 0.34, 0.24, H + 0.4, 3.6], [2.0, 0.92, 0.32, 0.22, H + 0.42, 3.4], [2.45, 0.72, 0.24, 0.16, H + 0.44, 2.8]], P,
     [[-0.95, 0.84, H + 0.72, H + 0.76], [-0.45, 0.82, H + 0.72, H + 1.16], [0.9, 0.8, H + 0.72, H + 1.18], [1.45, 0.78, H + 0.74, H + 0.84]]);
   // the livery: white doors with a bold stripe and a unit number
@@ -135,16 +165,26 @@ VModels.interceptor = () => {
     vb.box([s * 0.955, H + 0.42, 0.0], [0.012, 0.24, 1.15], { kind: VK.plain, color: [0.92, 0.92, 0.9], rough: 0.3 });
     vb.box([s * 0.962, H + 0.3, 0.0], [0.012, 0.05, 2.0], { kind: VK.plain, color: [0.95, 0.75, 0.1], rough: 0.4 });
     vb.decal([s * 0.97, H + 0.48, 0.1], [s, 0, 0], [0, 1, 0], [0.5, 0.36], 100 + 17);
+    vb.box([s * 0.966, H + 0.19, 0], [0.028, 0.04, 1.6], guard);
+    vb.bbox([s * 0.928, H + 0.82, -0.78], [0.102, 0.042, 0.079], 0.021, guard);
+    for (const z of [-0.28, 0.74]) vb.box([s * 0.97, H + 0.6, z], [0.016, 0.014, 0.086], { ...metal, detail: true });
   }
-  vb.box([0, H + 0.12, -2.48], [0.9, 0.12, 0.08], { color: [0.06, 0.06, 0.06], rough: 0.6 });               // push bar
-  for (const s of [-1, 1]) vb.box([s * 0.45, H + 0.3, -2.56], [0.04, 0.22, 0.04], { color: [0.06, 0.06, 0.06] });
-  vCarLights(vb, H, -2.4, 2.46, 0.62, 0.42);
+  vb.bbox([0, H + 0.148, -2.42], [0.80, 0.12, 0.10], 0.057, P);
+  vb.bbox([0, H + 0.36, -2.45], [0.47, 0.138, 0.033], 0.025, guard);
+  for (const y of [0.32, 0.39, 0.46]) vb.box([0, H + y, -2.489], [0.34, 0.012, 0.009], { ...metal, detail: true });
+  for (const s of [-1, 1]) vb.tube([[s * 0.35, H + 0.12, -2.46], [s * 0.35, H + 0.20, -2.6], [s * 0.35, H + 0.42, -2.6], [s * 0.35, H + 0.48, -2.49]], 0.043, 5, guard);
+  vb.tube([[-0.36, H + 0.35, -2.62], [0.36, H + 0.35, -2.62]], 0.026, 5, guard);
+  vb.bbox([0, H + 0.2, 2.43], [0.75, 0.078, 0.079], 0.048, guard);
+  vb.bbox([0, H + 0.67, 2.33], [0.62, 0.028, 0.15], 0.024, P);
+  vCarLights(vb, H, -2.44, 2.47, 0.62, 0.42);
   vCarInterior(vb, H, -0.3);
   vb.box([0, H + 0.62, -0.1], [0.12, 0.08, 0.2], { kind: VK.interior });                                    // radio
   const bar = new VB();                                                                                    // the light bar on the roof
   bar.bbox([0, 0, 0], [0.62, 0.06, 0.14], 0.03, { color: [0.1, 0.1, 0.1] });
   bar.box([-0.32, 0.03, 0], [0.26, 0.05, 0.12], { kind: VK.lamp, color: [0.2, 0.45, 1], emissive: 0.5 });
   bar.box([0.32, 0.03, 0], [0.26, 0.05, 0.12], { kind: VK.lamp, color: [1, 0.25, 0.1], emissive: 0.5 });
+  bar.bbox([0, 0.047, 0], [0.65, 0.026, 0.135], 0.021, guard);
+  for (const x of [-0.5, 0.5]) bar.box([x, -0.071, 0], [0.071, 0.038, 0.082], guard);
   const wheels = [];
   for (const [x, z, steer] of [[-0.86, -1.45, 1], [0.86, -1.45, 1], [-0.86, 1.5, 0], [0.86, 1.5, 0]]) wheels.push({ x, y: 0.38, z, r: 0.38, w: 0.26, steer, drive: 1 });
   return { vb, wheels, wheelR: 0.38, wheelW: 0.26, parts: { lightbar: { vb: bar, at: [0, H + 1.22, 0.25] } } };
@@ -166,20 +206,35 @@ function vLightbar(v, dt) {
 VModels.firetruck = () => {
   const vb = new VB(), P = { kind: VK.paint, py: 1.0 };
   const H = 0.7;
-  vb.bbox([0, H + 0.95, -2.7], [1.15, 0.85, 0.85], 0.12, P);                                             // crew cab
-  vb.glassQuad([[-1.05, H + 1.15, -3.57], [1.05, H + 1.15, -3.57], [1.0, H + 1.7, -3.5], [-1.0, H + 1.7, -3.5]], [0.45, 0.5, 0.52], 0.25);
-  for (const s of [-1, 1]) { vb.glassQuad([[s * 1.16, H + 1.15, -3.3], [s * 1.16, H + 1.15, -2.0], [s * 1.16, H + 1.65, -2.0], [s * 1.16, H + 1.65, -3.3]], [0.45, 0.5, 0.52], 0.25); }
+  const trim = { kind: VK.plain, color: [0.071, 0.077, 0.079], rough: 0.64 };
+  const alloy = { kind: VK.steel, color: [0.65, 0.66, 0.64], rough: 0.34 };
+  vb.bbox([0, H + 0.66, -2.7], [1.15, 0.55, 0.86], 0.117, P);
+  vGlazedCab(vb, [1.08, H + 1.19, -3.56, -1.89], [1.01, H + 1.98, -3.38, -1.94], P, trim, [0.45, 0.5, 0.52]);
+  vb.bbox([0, H + 2.025, -3.36], [1.04, 0.048, 0.17], 0.04, trim);
   vb.bbox([0, H + 0.85, 1.0], [1.18, 0.75, 2.85], 0.08, P);                                              // equipment body
   for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { vb.box([s * 1.19, H + 0.85, -1.2 + i * 1.3], [0.012, 0.6, 0.58], { kind: VK.steel, color: [0.75, 0.75, 0.72], rough: 0.35 }); vb.box([s * 1.2, H + 0.85, -1.2 + i * 1.3], [0.01, 0.03, 0.4], { kind: VK.steel, color: [0.3, 0.3, 0.3], detail: true }); }
   for (const s of [-1, 1]) { vb.box([s * 1.2, H + 0.25, -0.3], [0.015, 0.06, 3.6], { kind: VK.plain, color: [0.95, 0.9, 0.2], rough: 0.4 }); vb.decal([s * 1.2, H + 1.0, -2.7], [s, 0, 0], [0, 1, 0], [0.6, 0.6], 1); }
-  vb.box([0, H + 0.55, -3.58], [1.0, 0.25, 0.02], { kind: VK.steel, color: [0.75, 0.75, 0.72] });
-  vCarLights(vb, H, -3.58, 3.86, 0.8, 0.25);
-  for (const s of [-1, 1]) vb.box([s * 0.5, H + 1.85, -2.9], [0.3, 0.06, 0.12], { kind: VK.lamp, color: s < 0 ? [1, 0.2, 0.1] : [1, 0.85, 0.2], emissive: 2 });
+  vb.bbox([0, H + 0.63, -3.55], [0.84, 0.24, 0.054], 0.04, alloy);
+  vb.box([0, H + 0.63, -3.607], [0.71, 0.17, 0.012], trim);
+  for (let i = -2; i <= 2; i++) vb.box([0, H + 0.63 + i * 0.056, -3.621], [0.68, 0.008, 0.008], { ...alloy, detail: true });
+  vb.bbox([0, H + 0.17, -3.57], [1.15, 0.11, 0.15], 0.065, alloy);
+  vb.bbox([0, H + 0.13, 3.8], [1.15, 0.085, 0.20], 0.052, trim);
+  vCarLights(vb, H, -3.615, 3.875, 0.91, 0.39, true);
+  for (const s of [-1, 1]) {
+    vWheelFlare(vb, s * 1.06, 0.55, -2.7, 0.68, 0.17, trim);
+    for (const z of [1.4, 2.7]) vWheelFlare(vb, s * 1.10, 0.55, z, 0.605, 0.15, trim);
+    vb.bbox([s * 1.13, H + 0.13, -2.0], [0.13, 0.063, 0.34], 0.043, alloy);
+    vb.tube([[s * 1.12, H + 1.12, -3.35], [s * 1.30, H + 1.17, -3.36], [s * 1.33, H + 1.51, -3.33]], 0.024, 5, trim);
+    vb.bbox([s * 1.34, H + 1.48, -3.32], [0.058, 0.12, 0.067], 0.04, trim);
+    vb.box([s * 0.68, H + 2.06, -3.48], [0.23, 0.035, 0.076], { kind: VK.lamp, color: s < 0 ? [1, 0.2, 0.1] : [1, 0.85, 0.2], emissive: 2 });
+    vb.box([s * 1.05, H + 1.605, 1.02], [0.082, 0.027, 2.56], alloy);
+  }
   // the turntable ladder over the body
   vb.cyl([0, H + 1.72, 2.6], 0.55, 0.15, 14, { kind: VK.steel, color: [0.6, 0.6, 0.58] }, [Math.PI / 2, 0, 0]);
-  for (const s of [-1, 1]) { vb.box([s * 0.35, H + 1.95, 0.2], [0.04, 0.06, 2.8], { kind: VK.steel, color: [0.8, 0.8, 0.78] }); }
-  for (let i = 0; i < 14; i++) vb.box([0, H + 1.95, -2.4 + i * 0.4], [0.35, 0.02, 0.02], { kind: VK.steel, color: [0.8, 0.8, 0.78], detail: true });
-  vb.lathe([[0.18, 0], [0.2, 0.3]], 12, { kind: VK.steel, color: [0.8, 0.7, 0.3] }, [0, H + 2.05, -2.5], [Math.PI, 0, 0]);   // monitor nozzle
+  vb.bbox([0, H + 1.985, 2.60], [0.39, 0.15, 0.34], 0.07, alloy);
+  for (const s of [-1, 1]) vb.box([s * 0.35, H + 2.16, 0.2], [0.04, 0.06, 2.8], alloy);
+  for (let i = 0; i < 14; i++) vb.box([0, H + 2.16, -2.4 + i * 0.4], [0.35, 0.02, 0.02], { ...alloy, detail: true });
+  vb.lathe([[0.18, 0], [0.2, 0.3]], 12, { kind: VK.steel, color: [0.8, 0.7, 0.3] }, [0, H + 2.28, -2.5], [Math.PI, 0, 0]);   // monitor nozzle
   vCarInterior(vb, H + 0.45, -3.0, -0.5);
   const wheels = [];
   for (const [x, z, steer] of [[-1.0, -2.7, 1], [1.0, -2.7, 1], [-1.0, 1.4, 0], [1.0, 1.4, 0], [-1.0, 2.7, 0], [1.0, 2.7, 0]]) wheels.push({ x, y: 0.55, z, r: 0.55, w: 0.34, steer, drive: 1 });
@@ -345,6 +400,10 @@ VModels.buggy = () => {
     tube([[s * 0.6, H + 0.2, 1.75], [s * 0.55, H + 0.85, 1.5], [s * 0.56, H + 1.45, 0.55]]);
     tube([[s * 0.62, H + 0.05, -1.4], [s * 0.85, H + 0.0, -1.25]]);                                  // front suspension arms
     tube([[s * 0.6, H + 0.15, 1.2], [s * 0.88, H + 0.05, 1.05]]);
+    vWheelFlare(vb, s * 0.68, 0.50, -1.3, 0.62, 0.46, P);
+    vWheelFlare(vb, s * 0.68, 0.60, 1.1, 0.72, 0.53, P);
+    vb.bbox([s * 0.62, H + 0.17, 0.03], [0.085, 0.08, 0.70], 0.048, P);
+    vb.box([s * 0.68, H + 0.19, 0.04], [0.033, 0.024, 0.53], { ...T, detail: true });
   }
   tube([[-0.56, H + 1.45, 0.05], [0.56, H + 1.45, 0.05]]); tube([[-0.56, H + 1.45, 0.55], [0.56, H + 1.45, 0.55]]);
   tube([[-0.62, H + 0.05, -1.45], [0.62, H + 0.05, -1.45]]); tube([[-0.5, H + 0.45, -0.7], [0.5, H + 0.45, -0.7]]);

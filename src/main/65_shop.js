@@ -29,7 +29,7 @@ const ACHIEVEMENTS = [
 ];
 const Shop = {
   name: 'shop', order: 70,
-  KEY: 'bfx.progress.v1', data: null, armor: 0,
+  KEY: 'bfx2.progress.v1', data: null, armor: 0,
   init() {
     window.Shop = this; if (window.__ashlar) window.__ashlar.Shop = this;
     this.load();

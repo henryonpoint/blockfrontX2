@@ -1,8 +1,12 @@
-# Blockfront X
+# Blockfront X2
 
-Play it: **https://henryonpoint.github.io/blockfrontX/** (desktop Chrome or Edge with a real graphics card works best)
+This independent [X2 copy](https://github.com/henryonpoint/blockfrontX2) keeps its saves and settings separate from Blockfront X. Use the same X2 build on all peers for matching equipment and terrain.
 
-Blockfront X is ASHLAR, a photoreal voxel sandbox, crossed with Blockfront. You get one continent of areas from different eras, plus the Moon. You can build, fight, drive, fly, cheat and play online with friends. Everything runs from one HTML file, and the only library it loads is three.js.
+Run `npm ci` and `node tools/offline.mjs`, then open `out/Blockfront-X2.html` in a desktop browser with WebGL 2. This standalone build includes Three.js. Multiplayer still requires a connection.
+
+Try creative mode in the Far East. Press **K**, zoom into Lumen Bay and select **Lantern Peak**. Press **V** in a vehicle to cycle the chase, cockpit and open views.
+
+Blockfront X2 is ASHLAR, a photoreal voxel sandbox, crossed with Blockfront. You get one continent of areas from different eras, plus the Moon. You can build, fight, drive, fly, cheat and play online with friends. Everything runs from one HTML file, and the only library it loads is three.js.
 
 ## Areas
 
@@ -14,6 +18,7 @@ Blockfront X is ASHLAR, a photoreal voxel sandbox, crossed with Blockfront. You 
 | The Atoll | 1943 | Islands, reefs, jungle, a runway, hangars and coastal guns |
 | The Sun Dynasty | Ancient | A pyramid being built, temples, a quarry and a river port |
 | Frostspire | Cold War | Snow peaks, a great dam, a cable car and a fortress |
+| The Far East | Ancient and Modern | Kiyoshan markets, Lumen Bay and Lantern Peak |
 | Selene Base | The Moon | Craters, domes, a mine, low gravity and the Earth in the sky |
 
 To reach the Moon, fly the Skyward rocket up from the Heartlands launch site, or type `moon` in the cheat console.
@@ -87,7 +92,7 @@ Online, the host decides whether cheats are allowed.
 
 ## Quick links
 
-These skip the menus. Change `area` to `heartlands`, `harbor`, `ironcoast`, `atoll`, `dynasty`, `frostspire` or `moon`. Change `match` to `sandbox`, `conquest`, `tdm`, `buildbattle` or `horde`.
+These skip the menus. Change `area` to `heartlands`, `harbor`, `ironcoast`, `atoll`, `dynasty`, `frostspire`, `fareast` or `moon`. Change `match` to `sandbox`, `conquest`, `tdm`, `buildbattle` or `horde`.
 
 - Conquest on Iron Coast: `?play=survival&area=ironcoast&match=conquest`
 - Creative in Harbor City: `?play=creative&area=harbor`
@@ -97,3 +102,14 @@ These skip the menus. Change `area` to `heartlands`, `harbor`, `ironcoast`, `ato
 ## For developers
 
 Read `CLAUDE.md` and `docs/TEAM.md`. Sources are in `src/`. Run `node build.mjs` to write `frontlines.html` and `index.html`. Publish by copying `index.html` to the `gh-pages` branch. `prompt.md` holds the full vision.
+
+
+### X2 checks
+
+Run these after building. Set `BROWSER` to the path of a Chromium executable for the browser checks. Look for any `SCRIPT ERROR` in the browser log.
+
+```sh
+node tools/tests/x2_terrain.mjs
+node tools/play.mjs tools/tests/x2_models.mjs --w 640 --h 360
+node tools/play.mjs tools/tests/x2_sync.mjs --w 640 --h 360
+```

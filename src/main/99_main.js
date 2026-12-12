@@ -11,7 +11,7 @@ function fatal(msg) {
 async function boot() {
   const fill = document.getElementById('load-fill'), text = document.getElementById('load-text');
   const probe = document.createElement('canvas').getContext('webgl2');
-  if (!probe || !probe.getExtension('EXT_color_buffer_float')) { fatal('Blockfront X needs WebGL 2 with floating point render targets.'); return; }
+  if (!probe || !probe.getExtension('EXT_color_buffer_float')) { fatal('Blockfront X2 needs WebGL 2 with floating point render targets.'); return; }
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: DEMO, stencil: false });
   renderer.autoClear = false; renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setPixelRatio(1); renderer.info.autoReset = false;
@@ -35,16 +35,24 @@ async function boot() {
   Game.resize();
   addEventListener('resize', () => Game.resize());
   Game.bindInput(canvas);
-  Game.showTitle();
-  const tW = performance.now();
-  // build the view behind the menu before showing it
-  for (;;) {
-    const cam = Pipeline.camera;
-    Game.world.update(cam.position.x, cam.position.z, Q.viewDist, 0, 0); Game.world.applyPending(80);
-    const left = Game.world.missing;
-    text.textContent = 'cutting terrain · ' + left + ' chunks to go'; fill.style.width = (66 + 28 * clamp(1 - left / (Q.viewDist * Q.viewDist * 3), 0, 1)) + '%';
-    if ((Game.world.missing === 0 && Game.world.lodPending < 12) || performance.now() - tW > 20000) break;
-    await sleep(30);
+  // A direct link only needs its destination. Skip the entire title world's
+  // generation, shader warmup and twenty-frame delay on the way into a match.
+  const play = QS.get('play');
+  if (play) {
+    text.textContent = 'preparing the world';
+    await Game.startNew(QS.get('seed') || '4242', play, { area: QS.get('area') || 'heartlands', match: QS.get('match') || 'sandbox' });
+  } else {
+    Game.showTitle();
+    const tW = performance.now();
+    // build the view behind the menu before showing it
+    for (;;) {
+      const cam = Pipeline.camera;
+      Game.world.update(cam.position.x, cam.position.z, Q.viewDist, 0, 0); Game.world.applyPending(80);
+      const left = Game.world.missing;
+      text.textContent = 'cutting terrain · ' + left + ' chunks to go'; fill.style.width = (66 + 28 * clamp(1 - left / (Q.viewDist * Q.viewDist * 3), 0, 1)) + '%';
+      if ((Game.world.missing === 0 && Game.world.lodPending < 12) || performance.now() - tW > 20000) break;
+      await sleep(30);
+    }
   }
   text.textContent = 'compiling shaders'; fill.style.width = '97%'; await nextFrame();
   Game.tick(0.016); Game.applyEnvironment(0.016, true); Game.render(0.016); await nextFrame();
@@ -69,10 +77,9 @@ async function boot() {
     Stats.cpu = lerp(Stats.cpu, performance.now() - c0, 0.08);
     Stats.calls = renderer.info.render.calls; Stats.tris = renderer.info.render.triangles;
     accN++; acc += raw; if (acc > 250) { UI.updateDebug(Game, Stats); acc = 0; accN = 0; }
-    if (++frames === 20) {
+    if (++frames === (play ? 1 : 20)) {
       window.__ready = true;
-      if (QS.get('play')) Game.startNew(QS.get('seed') || '4242', QS.get('play'), { area: QS.get('area') || 'heartlands', match: QS.get('match') || 'sandbox' }); // BX: area and match from the query string
-      else if (QS.get('join') && window.Lobby) { Lobby.open(); Lobby.joinFromQuery(); } // BX: invite links (?join=CODE)
+      if (!play && QS.get('join') && window.Lobby) { Lobby.open(); Lobby.joinFromQuery(); } // BX: invite links (?join=CODE)
     }
   }
   requestAnimationFrame(loop);

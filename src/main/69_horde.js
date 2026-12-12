@@ -225,7 +225,7 @@ const HordeMode = {
   },
   _over() {
     this.state = 'over';
-    const KEY = 'bfx.horde.best', best = Math.max(+(localStorage.getItem(KEY) || 0), this.score);
+    const KEY = 'bfx2.horde.best', best = Math.max(+(localStorage.getItem(KEY) || 0), this.score);
     try { localStorage.setItem(KEY, String(best)); } catch (e) { /* storage unavailable */ }
     BX.emit('horde', { type: 'over', wave: this.wave, score: this.score });
     if (window.Shop) Shop.award('loss');

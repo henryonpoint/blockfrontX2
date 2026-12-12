@@ -34,7 +34,7 @@ const PM = {
   blob(mb, c, r, o, p = 2.8, su = 12, sv = 8, axes) {
     mb.ellipsoid(c, r, su, sv, o, (d) => 1 / Math.pow(Math.pow(Math.abs(d[0]), p) + Math.pow(Math.abs(d[1]), p) + Math.pow(Math.abs(d[2]), p), 1 / p), axes);
   },
-  ring(mb, c, r, h, o, squash = 1, seg = 14) { mb.tube([[c[0], c[1] - h, c[2]], [c[0], c[1] + h, c[2]]], [r, r], seg, o, squash); },
+  ring(mb, c, r, h, o, squash = 1, seg = 14) { mb.tube([[c[0], c[1] - h, c[2]], [c[0], c[1] + h, c[2]]], [r, r], seg, { ...o, capScale: 0 }, squash); },
 };
 
 const PeopleModels = {
@@ -50,10 +50,21 @@ const PeopleModels = {
       moon: { coat: [0.9, 0.9, 0.88], trousers: [0.86, 0.86, 0.84], helmet: [0.93, 0.93, 0.91], gear: [0.32, 0.34, 0.37], leather: [0.3, 0.32, 0.35] },
       civ: { coat: [0.6, 0.5, 0.4], trousers: [0.3, 0.32, 0.4], helmet: [0.5, 0.4, 0.3], gear: [0.4, 0.3, 0.2], leather: [0.35, 0.24, 0.15] },
     }[era] || {};
-    P.band = t2 ? [0.9, 0.44, 0.18] : team === 1 ? [0.38, 0.62, 0.95] : [0.7, 0.7, 0.66];
+    P.band = t2 ? [.99,.31,.10] : team === 1 ? [.075,.69,.9] : [.87,.66,.28];
+    if (era === 'modern') {
+      P.coat = t2 ? [.63,.31,.18] : [.16,.36,.43];
+      P.helmet = t2 ? [.32,.22,.19] : [.12,.22,.27];
+      P.gear = t2 ? [.26,.22,.23] : [.13,.21,.26];
+      P.trousers = [.17,.21,.25];
+    } else if (era === 'ww2') {
+      P.coat = t2 ? [.60,.42,.28] : [.23,.39,.50];
+      P.helmet = t2 ? [.48,.26,.18] : [.15,.29,.37];
+      P.gear = [.44,.28,.16];
+    }
     return P;
   },
   body(era, team, variant, lod) {
+    variant = variant & 3;
     const key = era + '|' + team + '|' + variant + '|' + lod;
     let g = this.cache.get(key);
     if (!g) { g = this.build(era, team, variant, lod).geometry(true); g.computeBoundingSphere(); this.cache.set(key, g); }
@@ -109,7 +120,6 @@ const PeopleModels = {
     L.limb(mb, [[0, 0.84, 0], [0, 0.98, 0], [0, 1.1, 0.004], [0, 1.24, 0.012], [0, 1.36, 0.012], [0, 1.45, 0.0], [0, 1.5, -0.004]],
       [0.1 * bulk, 0.107 * bulk, 0.1 * bulk, 0.11 * bulk, 0.115 * bulk, 0.105 * bulk, 0.075 * bulk], [I.pelvis, I.pelvis, I.spine, I.spine, I.chest, I.chest, I.chest], coat(I.spine), seg + 2, sq);
     L.blob(mb, [0, 0.9, 0], [0.15 * bulk * broad, 0.08, 0.1 * bulk], ancient ? cloth(P.coat, I.pelvis) : trou(I.pelvis), 2.6, su, sv);
-    // shoulders
     // shoulders: a sloping line from the neck (trapezius) into a rounded, not padded, shoulder cap
     for (const s of [1, -1]) {
       const sho = Object.assign(ancient ? cloth(P.coat, I.chest) : coat(I.chest), { bone: I.chest, bone2: s > 0 ? I.uaL : I.uaR, weight: () => 0.45 });
@@ -118,31 +128,124 @@ const PeopleModels = {
     }
     // neck and head
     L.limb(mb, [[0, 1.46, 0.0], [0, 1.53, 0.008], [0, 1.6, 0.012]], [0.062, 0.055, 0.056], [I.chest, I.neck, I.head], moon ? suit(I.neck) : skin(I.neck), seg);
-    if (modern) L.ring(mb, [0, 1.495, 0.0], 0.072, 0.03, cloth(P.coat.map((v) => v * 0.85), I.neck));
+    // Folded neckerchief with a sloping edge, piping and an offset knot.
+    if (modern || ww2 || ancient) {
+      const scarf = ancient ? (team===2 ? [.78,.12,.07] : [.14,.29,.58]) : P.band;
+      const folds = [[1.449,.11,.104,.052],[1.477,.112,.108,.022],[1.493,.091,.104,.019],[1.506,.099,.096,.015],[1.53,.083,.085,.005]];
+      const count = lod ? 8 : 16;
+      const rings = folds.map(([y,w,d,k])=>Array.from({length:count},(_,i)=>{
+        const a=i*Math.PI*2/count;
+        return [Math.sin(a)*w,y-k*Math.max(0,Math.cos(a-.28))+.009*Math.sin(a),Math.cos(a)*d+.013];
+      }));
+      loftRings(mb,rings,cloth(scarf,I.neck,{colorFn:([x,y,z])=>scarf.map(t=>t*(y<1.46?.74:1))}));
+      if (!lod) {
+        mb.tube([...rings[0],rings[0][0]],.003,4,cloth([1,.81,.47],I.neck));
+        L.blob(mb,[-.095,1.49,-.033],[.028,.026,.038],cloth(scarf,I.neck),2.6,8,4);
+      }
+      for(const s of [-1,1]) {
+        const joint = s>0?I.uaL:I.uaR;
+        const armor = modern ? cloth(P.gear, joint) : ancient ? {...M.bronze, bone: joint} : leath(P.gear, joint);
+        const tilt = s * -.37, cs = Math.cos(tilt), sn = Math.sin(tilt);
+        const axes = [[cs, sn, 0], [-sn, cs, 0], [0, 0, 1]];
+        L.blob(mb, [s * .207, 1.43, .004], [.078, .047, .085], armor, 3.8, lod ? 8 : 12, 6, axes);
+        if (ancient) L.blob(mb, [s * .244, 1.399, .004], [.048, .033, .074], armor, 3.2, 8, 5, axes);
+        if(!lod) {
+          for(let k=0;k<2;k++) mb.tube([[s*(.23+k*.018),1.457,.079],[s*(.21+k*.018),1.425,.095],[s*(.235+k*.018),1.397,.086]],.006,4,cloth(k?[.98,.88,.68]:P.band,joint));
+        }
+      }
+    }
+    const headStart = mb.n;
     this.head(mb, era, team, variant, r, { skin, hair, cloth, leath, metal, P, su, sv, skinC, hairC, lod });
-    // ---- arms: shoulder, elbow, wrist with blended joints; mittened hands
+    // More readable at play distance, without scaling the neck or the rig.
+    if (!moon) for (let i=headStart*3; i<mb.pos.length; i+=3) {
+      mb.pos[i] *= 1.12; mb.pos[i+1] = 1.56+(mb.pos[i+1]-1.56)*1.09; mb.pos[i+2] *= 1.075;
+    }
+    // ---- arms: shaped sleeves with continuous surfaces across the elbow
     for (const s of [1, -1]) {
       const ua = s > 0 ? I.uaL : I.uaR, fa = s > 0 ? I.faL : I.faR, hd = s > 0 ? I.hdL : I.hdR;
       const x = s * 0.205 * broad;
       const sleeve = ancient ? skin(ua) : coat(ua);
-      L.limb(mb, [[x * 0.92, 1.47, 0], [x, 1.4, 0], [s * 0.212, 1.21, 0], [s * 0.215, 1.13, 0], [s * 0.221, 0.97, 0.004], [s * 0.222, 0.93, 0.004]],
-        [0.06 * bulk, 0.058 * bulk, 0.05 * bulk, 0.047 * bulk, 0.04 * bulk, 0.036 * bulk], [I.chest, ua, ua, fa, fa, hd], ancient ? skin(ua) : sleeve, seg);
-      if (ancient) { L.limb(mb, [[x * 0.92, 1.47, 0], [x, 1.32, 0]], [0.068, 0.064], [I.chest, ua], cloth(P.coat, ua), seg); L.ring(mb, [s * 0.221, 1.02, 0.003], 0.046, 0.04, Object.assign({}, M.bronze, { bone: fa })); }
-      else {
-        // folds at the elbow, a cuff at the wrist, the team armband high on the arm
-        L.ring(mb, [s * 0.213, 1.17, 0], 0.052 * bulk, 0.01, coat(fa));
-        L.ring(mb, [s * 0.221, 0.975, 0.004], 0.046 * bulk, 0.016, moon ? cloth([0.6, 0.6, 0.58], fa) : coat(fa));
+      // The outer seam follows the deltoid, a tucked elbow and a fuller forearm.
+      const rows = [
+        [x * .92, 1.478, -.009, .051, .061], [x, 1.412, -.003, .064, .067],
+        [s * .218, 1.339, .006, .054, .062], [s * .214, 1.242, .003, .048, .056],
+        [s * .215, 1.183, -.007, .036, .047], [s * .215, 1.14, -.002, .039, .049],
+        [s * .217, 1.084, .010, .045, .052], [s * .22, 1.016, .007, .038, .04],
+        [s * .222, .962, .004, .029, .034], [s * .222, .927, .004, .026, .029]
+      ];
+      const armRings = rows.map(([cx, y, z, w, d]) => Array.from({length: lod ? 8 : 12}, (_, i) => {
+        const a = i * 2 * Math.PI / (lod ? 8 : 12);
+        const u = Math.sin(a), v = Math.cos(a), power = ancient ? .94 : .7;
+        return [cx + s * Math.sign(u) * Math.pow(Math.abs(u), power) * w * bulk,
+          y, z + Math.sign(v) * Math.pow(Math.abs(v), power) * d * bulk];
+      }));
+      const armMesh = mb.n;
+      loftRings(mb, armRings, sleeve);
+      // Set the bone pair per ring so the skin can transition between three joints.
+      for (let i = armMesh; i < mb.n; i++) {
+        const y = mb.pos[i * 3 + 1], offset = i * 4;
+        if (y >= 1.412) {
+          mb.bone[offset] = I.chest; mb.bone[offset + 1] = ua;
+          mb.bone[offset + 2] = 1 - sstep(1.412, 1.49, y);
+        } else if (y >= 1.10) {
+          mb.bone[offset] = ua; mb.bone[offset + 1] = fa;
+          mb.bone[offset + 2] = 1 - sstep(1.14, 1.242, y);
+        } else {
+          mb.bone[offset] = fa; mb.bone[offset + 1] = hd;
+          mb.bone[offset + 2] = 1 - sstep(.927, .974, y);
+        }
       }
-      if (team) L.ring(mb, [x, 1.33, 0], 0.064 * bulk, 0.032, cloth(P.band, ua, { emissive: 0.08 }));
-      // hand: palm, curled fingers, thumb; gloves for modern troops and suits
-      const handO = modern ? leath([0.2, 0.19, 0.17], hd) : moon ? cloth([0.82, 0.82, 0.8], hd) : skin(hd);
-      const hx = s * 0.224;
-      L.blob(mb, [hx, 0.89, 0.006], [0.022 * bulk, 0.046, 0.038 * bulk], handO, 2.6, su, sv);
-      L.blob(mb, [hx - s * 0.003, 0.84, 0.016], [0.02 * bulk, 0.03, 0.034 * bulk], handO, 2.6, su, sv);
-      mb.tube([[hx - s * 0.006, 0.915, 0.03], [hx - s * 0.014, 0.88, 0.05], [hx - s * 0.016, 0.855, 0.052]], [0.012 * bulk, 0.011 * bulk, 0.009 * bulk], 7, handO);
+      if (ancient) {
+        L.blob(mb, [s * .214, 1.365, 0], [.065, .075, .066], cloth(P.coat, ua), 3, 8, 6);
+        L.blob(mb, [s * .221, 1.025, .024], [.043, .069, .043], {...M.bronze, bone: fa}, 3.1, 8, 6);
+      } else {
+        const cuff = moon ? [.56, .58, .59] : P.coat.map(v => v * .71);
+        L.blob(mb, [s * .222, .977, .006], [.037 * bulk, .023, .041 * bulk], cloth(cuff, fa), 3.8, 8, 5);
+        if (modern) {
+          L.blob(mb, [s * .242, 1.109, -.026], [.034, .063, .029], leath(P.gear, fa), 3.5, 8, 6);
+          if (!lod) mb.box([s * .222, .98, .045], [.019, .009, .004], cloth(P.band, fa));
+        } else if (!lod) {
+          const fold = cloth(P.coat.map(v => v * .79), fa);
+          mb.tube([[s * .185, 1.143, .027], [s * .214, 1.136, .046], [s * .243, 1.148, .031]], [.002, .004, .002], 5, fold);
+          mb.tube([[s * .197, 1.023, .039], [s * .226, 1.035, .048], [s * .248, 1.034, .033]], [.002, .0035, .001], 5, fold);
+        }
+      }
+      if (team) {
+        const band = cloth(P.band, ua, { emissive: .08 });
+        const bandRings = armRings.slice(2, 4).map((ring, index) => ring.map(([px, , pz]) => [
+          s * .218 + (px - s * (index ? .214 : .218)) * 1.12,
+          index ? 1.306 : 1.352, pz * 1.11
+        ]));
+        loftRings(mb, bandRings, band);
+      }
+      // A tapered palm joins a single knuckle silhouette. The curled fingers sit on its inside edge.
+      const hand = modern ? leath([.16, .17, .17], hd) : moon ? cloth([.82, .82, .8], hd) : skin(hd);
+      const hx = s * .224;
+      L.blob(mb, [hx, .892, .004], [.031 * bulk, .044, .035 * bulk], hand, 3.3, 8, 6);
+      L.blob(mb, [hx - s * .005, .852, .018], [.029 * bulk, .024, .031 * bulk], hand, 3.6, 8, 5);
+      mb.tube([[hx - s * .012, .908, .024], [hx - s * .028, .881, .038], [hx - s * .031, .861, .033]], [.012, .014, .009], lod ? 5 : 7, hand);
+      if (modern) L.blob(mb, [hx + s * .024, .872, .001], [.015, .024, .027], leath([.27, .28, .28], hd), 3.5, 8, 5);
+      if (!lod) {
+        const seam = {...hand, color: hand.color.map(v => v * .66)};
+        for (const z of [.001, .017, .032]) mb.tube([
+          [hx - s * .028, .849, z], [hx - s * .015, .83, z], [hx + s * .007, .83, z]
+        ], .0018, 4, seam);
+      }
     }
     // insignia on the left shoulder
     if (team && !lod) SoldierModels.insignia(mb, team, [0.205 * broad + 0.064 * bulk, 1.38, 0], I.uaL, 1, moon ? 1.2 : 1);
+    if (!lod && (modern || ww2)) {
+      // Bound seams, pocket welts and sleeve tabs stay attached to the moving joints.
+      const trim = P.coat.map(v => v * 0.65);
+      for (const side of [-1, 1]) {
+        const arm = side > 0 ? I.uaL : I.uaR;
+        mb.box([side * 0.218, 1.327, 0.076 * bulk], [0.021, 0.016, 0.003], cloth(P.band, arm));
+        mb.box([side * 0.218, 1.327, 0.08 * bulk], [0.013, 0.003, 0.001], cloth([0.96,0.91,0.78], arm));
+        const thigh = side > 0 ? I.thL : I.thR;
+        L.blob(mb, [side * 0.172, 0.706, 0.01], [0.025, 0.064, 0.056], cloth(P.trousers, thigh), 3.7, 8, 6);
+        mb.box([side * 0.194, 0.74, 0.01], [0.005, 0.012, 0.048], cloth(trim, thigh));
+      }
+    }
     // ---- era kit
     if (ww2 || modern) this.webbing(mb, era, team, variant, r, { cloth, leath, metal, P, su, sv, bulk, lod });
     else if (ancient) {
@@ -155,7 +258,7 @@ const PeopleModels = {
       L.blob(mb, [0, 1.24, -0.19], [0.17, 0.21, 0.08], { layer: LAYER.hull_panel, color: [0.88, 0.89, 0.9], rough: 0.38, metal: 0.2, uvScale: 3, bone: I.chest }, 3.2, su, sv);
       L.blob(mb, [0, 1.3, -0.27], [0.11, 0.07, 0.012], { layer: LAYER.hull_panel, color: [0.3, 0.32, 0.35], rough: 0.4, metal: 0.4, uvScale: 3, bone: I.chest }, 4, su, 4);
       L.blob(mb, [0, 1.24, 0.13], [0.11, 0.07, 0.025], { layer: LAYER.hull_panel, color: [0.3, 0.32, 0.35], rough: 0.4, metal: 0.4, uvScale: 3, bone: I.chest }, 4, su, 4);
-      for (let i = 0; i < 3; i++) mb.box([-0.05 + i * 0.05, 1.25, 0.157], [0.011, 0.011, 0.004], GK.glow(i === 0 ? [0.4, 1, 0.5] : i === 1 ? [1, 0.7, 0.2] : P.band, 6));
+      for (let i = 0; i < 3; i++) mb.box([-0.05 + i * 0.05, 1.25, 0.157], [0.011, 0.011, 0.004], { ...GK.glow(i === 0 ? [0.4, 1, 0.5] : i === 1 ? [1, 0.7, 0.2] : P.band, 6), bone: I.chest });
       for (const s of [1, -1]) mb.tube([[s * 0.12, 1.42, -0.17], [s * 0.08, 1.5, -0.05], [s * 0.04, 1.52, 0.02]], [0.018, 0.018, 0.018], 8, { color: [0.3, 0.3, 0.32], rough: 0.5, metal: 0.4, bone: I.chest });
       L.ring(mb, [0, 0.98, 0], 0.11, 0.03, cloth([0.62, 0.62, 0.6], I.pelvis), 1.6);
     } else if (civ) {
@@ -175,37 +278,77 @@ const PeopleModels = {
       mb.ellipsoid([0, 1.66, 0.04], [0.14, 0.11, 0.15], su + 4, sv + 2, { color: [0.62, 0.46, 0.2], rough: 0.04, metal: 1, bone: I.head });
       L.ring(mb, [0, 1.5, 0], 0.12, 0.025, { layer: LAYER.hull_panel, color: [0.3, 0.32, 0.35], rough: 0.4, metal: 0.4, uvScale: 3, bone: I.neck });
       L.ring(mb, [0, 1.64, -0.005], 0.178, 0.02, cloth(P.band, I.head, { emissive: 0.08 }), 1, su + 6);
-      mb.box([0.12, 1.79, -0.02], [0.01, 0.04, 0.01], GK.glow(P.band, 7));
+      mb.box([0.12, 1.79, -0.02], [0.01, 0.04, 0.01], { ...GK.glow(P.band, 7), bone: I.head });
       return;
     }
-    // skull and jaw: a rounded block, a touch wider at the cheeks
-    const jawW = 0.082 + r() * 0.012, nose = 0.95 + r() * 0.12;
-    L.blob(mb, [0, 1.675, 0.005], [0.098, 0.112, 0.106], skin(I.head), 2.5, su, sv);
-    L.blob(mb, [0, 1.612, 0.028], [jawW, 0.058, 0.08], skin(I.head), 2.4, su, sv);
+    // A single continuous surface runs from the chin up to the crown. The
+    // flatter cheek plane leaves room for the eyelids at both levels of detail.
+    if (era === 'modern') {
+      this.visoredHead(mb, C, variant);
+      return;
+    }
+    const jawW = 0.064 + r() * 0.018, nose = 0.92 + r() * 0.16;
+    const profile = [
+      [1.554, .033, .078, .018], [1.57, jawW * .72, .096, -.029],
+      [1.602, jawW, .101, -.062], [1.627, .081, .106, -.084],
+      [1.658, .095, .11, -.098], [1.682, .091, .098, -.101],
+      [1.704, .095, .111, -.101], [1.743, .094, .096, -.091],
+      [1.777, .065, .06, -.059], [1.788, .021, .02, -.018]
+    ];
+    const curve = a => Math.sign(a) * Math.pow(Math.abs(a), .72);
+    const rings = profile.map(([y, width, front, back]) =>
+      Array.from({length: C.lod ? 8 : 20}, (_, i) => {
+        const angle = i * Math.PI * 2 / (C.lod ? 8 : 20);
+        return [curve(Math.sin(angle)) * width, y, (front + back + (front - back) * curve(Math.cos(angle))) * .5];
+      }));
+    const face = skin(I.head);
+    face.colorFn = ([x,y,z]) => {
+      const cheek = Math.max(0, 1 - Math.abs(y - 1.65) * 40) * Math.min(1, Math.abs(x) * 22) * Math.max(0, z * 9);
+      const beard = (variant + team) % 4 === 2 ? 1 - .28 * (1 - sstep(1.585, 1.629, y)) : 1;
+      return C.skinC.map((v, i) => v * beard * (1 + cheek * (i === 0 ? .07 : -.055)));
+    };
+    face.aoFn = ([,y,z]) => z > .065 ? .99 - .19 * Math.max(0, 1 - Math.abs(y - 1.682) * 44) : .92;
+    loftRings(mb, rings, face);
     // ears
     for (const s of [1, -1]) L.blob(mb, [s * 0.098, 1.665, -0.005], [0.012, 0.026, 0.02], skin(I.head), 2.2, 8, 6);
-    // eyes, brows, nose, mouth: the eyes sit deep under a brow ridge with lids over them, so they read as a face at a
-    // distance and never stare like a doll's; the whites are toned down to the grey of a shaded eye
-    const eyeY = 1.682, eyeZ = 0.097, shade = (k) => Object.assign(skin(I.head), { color: C.skinC.map((v, i) => v * k * (i === 0 ? 1.02 : 1)) });
-    L.blob(mb, [0, eyeY + 0.017, 0.088], [0.078, 0.014, 0.02], skin(I.head), 2.2, 12, 6);
-    if (C.lod) { for (const s of [1, -1]) mb.ellipsoid([s * 0.036, eyeY, eyeZ + 0.002], [0.013, 0.007, 0.005], 6, 4, { color: [0.16, 0.12, 0.1], rough: 0.4, metal: 0, bone: I.head }); }
-    else for (const s of [1, -1]) {
-      mb.ellipsoid([s * 0.036, eyeY + 0.001, eyeZ - 0.003], [0.019, 0.012, 0.007], 10, 6, shade(0.8));
-      mb.ellipsoid([s * 0.036, eyeY, eyeZ], [0.0135, 0.0072, 0.005], 10, 6, { color: [0.64, 0.6, 0.55], rough: 0.25, metal: 0, bone: I.head });
-      mb.ellipsoid([s * 0.035, eyeY - 0.0005, eyeZ + 0.0032], [0.006, 0.0065, 0.003], 8, 6, { color: [0.09 + r() * 0.12, 0.07 + r() * 0.08, 0.05], rough: 0.12, metal: 0, bone: I.head });
-      mb.ellipsoid([s * 0.036, eyeY + 0.0075, eyeZ + 0.0015], [0.0155, 0.0036, 0.0065], 10, 6, shade(0.9));
-      mb.ellipsoid([s * 0.036, eyeY - 0.0075, eyeZ + 0.0005], [0.014, 0.0028, 0.0055], 8, 4, shade(0.86));
-      mb.box([s * 0.037, eyeY + 0.0195, eyeZ + 0.007], [0.019, 0.0034, 0.005], hair(I.head), [[1, 0, 0], [0, Math.cos(s * 0.12), Math.sin(s * 0.12)], [0, -Math.sin(s * 0.12), Math.cos(s * 0.12)]]);
-      L.blob(mb, [s * 0.05, 1.654, 0.078], [0.022, 0.012, 0.012], shade(0.98), 2, 8, 6);
+    // Narrow lower lids and a stronger upper silhouette give the eyes direction.
+    const ink = {color:[.097,.07,.074],bone:I.head,rough:.75};
+    const iris = [[.29,.18,.1],[.12,.45,.49],[.45,.31,.14],[.13,.25,.34]][variant & 3];
+    const tone = k => ({color:C.skinC.map(v=>v*k),bone:I.head,rough:.69});
+    const brow = {...hair(I.head), color: C.hairC.map(v => v * .7)};
+    for (const side of [-1, 1]) {
+      const x = side * .039;
+      const lift = side > 0 && variant % 2 ? .005 : 0;
+      const y = 1.678 + lift * .35;
+      L.blob(mb, [x, y + .001, .097], [.025, .014, .01], tone(.77), 2.8, 8, 5);
+      L.blob(mb, [x, y, .102], [.021, .0095, .007], {color:[.93,.87,.75],bone:I.head,rough:.42}, 2.65, 8, 5);
+      L.blob(mb, [x - .001, y, .108], [.0095, .0104, .004], {color:iris,bone:I.head,rough:.24}, 2.3, 8, 5);
+      mb.tube([[side*.015,1.693,.109],[x,1.699+lift,.108],[side*.056,1.699+lift,.102],[side*.068,1.693,.092]], [.003,.005,.0038,.001], 5, brow);
+      if (!C.lod) {
+        L.blob(mb, [x - .001, y, .111], [.0055, .007, .0025], ink, 2.2, 8, 5);
+        mb.ellipsoid([x - .004, y + .003, .114], [.0025, .0025, .0015], 6, 4, {color:[1,.95,.86],emissive:.52,bone:I.head});
+        mb.tube([[side*.018,y+.005,.108],[x,y+.009,.111],[side*.061,y+.004,.102]], [.0012,.0022,.0016], 5, ink);
+        if (era === 'ww2') for (let i = 0; i < 2; i++) {
+          const stripeY = 1.648 - i * .008;
+          mb.tube([[side*.039,stripeY,.108],[side*.056,stripeY+.002,.101],[side*.071,stripeY+.006,.089]], [.0015,.0033,.002], 5, {color:i?[.14,.18,.20]:P.band,bone:I.head});
+        }
+      }
     }
-    mb.tube([[0, 1.69, 0.1], [0, 1.658, 0.115 * nose], [0, 1.646, 0.111 * nose]], [0.007, 0.011, 0.0105], C.lod ? 5 : 8, skin(I.head));
-    L.blob(mb, [0, 1.648, 0.104 * nose], [0.017, 0.0085, 0.01], skin(I.head), 2, 8, 4);
-    mb.box([0, 1.6155, 0.102], [0.0145, 0.0024, 0.004], { color: C.skinC.map((v) => v * 0.62), rough: 0.6, metal: 0, bone: I.head });
-    L.blob(mb, [0, 1.609, 0.099], [0.017, 0.0045, 0.006], shade(0.84), 2, 8, 4);
-    L.blob(mb, [0, 1.588, 0.088], [0.026, 0.017, 0.016], skin(I.head), 2.2, 8, 6);
-    const fh = (variant + team) % 4;
-    if (fh === 1) mb.box([0, 1.627, 0.106], [0.026, 0.006, 0.006], hair(I.head));
-    if (fh === 2) L.blob(mb, [0, 1.585, 0.06], [0.07, 0.035, 0.05], hair(I.head), 2.2, 10, 6);
+    L.blob(mb, [0, 1.653, .101], [.012 * nose, .023, .016 * nose], tone(.99), 2.5, 8, 5);
+    L.blob(mb, [0, 1.643, .112], [.012 * nose, .007, .009 * nose], tone(.94), 2.6, 8, 5);
+    const smile = [.004, .009, -.003, .005][variant & 3];
+    const mouth = {color:C.skinC.map((v, i) => v * [.52, .39, .35][i]),bone:I.head};
+    mb.tube([[-.024,1.616+smile*.55,.106],[-.007,1.615,.109],[.01,1.614,.11],[.025,1.616+smile,.106]], [.001,.0019,.0023,.001], 5, mouth);
+    if (!C.lod) L.blob(mb, [0, 1.608, .104], [.014, .0035, .005], tone(.90), 2.3, 8, 5);
+    if (!C.lod && (variant+team)%4===1) for(const s of [-1,1])
+      mb.tube([[0,1.629,.111],[s*.018,1.626,.108],[s*.029,1.62,.102]], [.004,.006,.002], 6, hair(I.head));
+    if (era === 'ww2') {
+      const strap = leath([.23,.2,.16], I.head);
+      for (const side of [-1, 1]) {
+        mb.tube([[side*.111,1.721,.019],[side*.103,1.65,.034],[side*.083,1.595,.049],[side*.048,1.561,.052],[0,1.549,.055]],.007,6,strap);
+        if (!C.lod) mb.box([side*.099,1.635,.04],[.007,.01,.01],metal([.51,.48,.4],I.head));
+      }
+    }
     // hair under the headgear, and the headgear itself
     const cap = (o, c, rr, p = 2.2, deform) => mb.ellipsoid(c, rr, su, sv, o, deform);
     cap(hair(I.head), [0, 1.708, -0.012], [0.104, 0.09, 0.108], 2, (d) => (d[2] > 0.55 && d[1] < 0.45 ? 0.82 : d[1] < -0.35 ? 0.85 : 1.0));
@@ -214,18 +357,10 @@ const PeopleModels = {
       const deep = team === 2;
       // Larkspur: a round brimmed bowl; Cinder: a deeper flared shell (both invented shapes)
       mb.ellipsoid([0, 1.725, 0.0], [0.142, deep ? 0.12 : 0.1, 0.152], su + 4, sv, { layer: LAYER.iron, colorFn: chip, rough: 0.55, metal: 0.3, uvScale: 3, bone: I.head }, (d) => (d[1] < -0.02 ? 0.25 : 1));
-      if (deep) mb.tube([[0, 1.64, -0.01], [0, 1.69, -0.01]], [0.168, 0.142], su + 4, { layer: LAYER.iron, colorFn: chip, rough: 0.55, metal: 0.3, uvScale: 3, bone: I.head });
-      else mb.tube([[0, 1.715, 0.0], [0, 1.728, 0.0]], [0.19, 0.17], su + 4, { layer: LAYER.iron, colorFn: chip, rough: 0.55, metal: 0.3, uvScale: 3, bone: I.head }, 0.95);
+      if (deep) mb.tube([[0, 1.71, -0.01], [0, 1.737, -0.01]], [0.158, 0.142], su + 4, { capScale: 0, layer: LAYER.iron, colorFn: chip, rough: 0.55, metal: 0.3, uvScale: 3, bone: I.head });
+      else mb.tube([[0, 1.715, 0.0], [0, 1.728, 0.0]], [0.19, 0.17], su + 4, { capScale: 0, layer: LAYER.iron, colorFn: chip, rough: 0.55, metal: 0.3, uvScale: 3, bone: I.head }, 0.95);
       L.ring(mb, [0, deep ? 1.72 : 1.745, 0], deep ? 0.146 : 0.142, 0.014, cloth(P.band, I.head, { emissive: 0.06 }), 1.05, su + 4);
-      for (const s of [1, -1]) mb.box([s * 0.096, 1.6, 0.03], [0.004, 0.08, 0.008], leath([0.3, 0.22, 0.14], I.head));
       if (!C.lod) SoldierModels.insignia(mb, team, [0, 1.76, 0.15], I.head, 0, 0.5);
-    } else if (era === 'modern') {
-      mb.ellipsoid([0, 1.72, -0.005], [0.138, 0.11, 0.15], su + 4, sv, { layer: LAYER.leather, color: P.helmet, rough: 0.7, metal: 0, uvScale: 4, bone: I.head }, (d) => (d[1] < -0.15 ? 0.35 : 1));
-      for (const s of [1, -1]) mb.box([s * 0.135, 1.7, 0.0], [0.012, 0.016, 0.055], metal([0.2, 0.2, 0.2], I.head));
-      mb.box([0, 1.775, 0.13], [0.03, 0.022, 0.018], metal([0.18, 0.18, 0.19], I.head));
-      L.blob(mb, [0, 1.715, 0.125], [0.1, 0.022, 0.02], { color: [0.08, 0.1, 0.12], rough: 0.06, metal: 0.6, bone: I.head }, 3, 10, 6);
-      L.ring(mb, [0, 1.745, -0.005], 0.14, 0.013, cloth(P.band, I.head, { emissive: 0.06 }), 1.06, su + 4);
-      for (const s of [1, -1]) mb.box([s * 0.1, 1.6, 0.04], [0.004, 0.07, 0.008], leath([0.15, 0.15, 0.15], I.head));
     } else if (era === 'ancient') {
       mb.ellipsoid([0, 1.715, 0.0], [0.122, 0.12, 0.13], su + 4, sv, Object.assign({}, GK.M.bronze, { bone: I.head }), (d) => (d[1] < -0.2 ? 0.55 : 1));
       for (const s of [1, -1]) L.blob(mb, [s * 0.09, 1.63, 0.05], [0.025, 0.06, 0.05], Object.assign({}, GK.M.bronze, { bone: I.head }), 2.4, 8, 6);
@@ -236,6 +371,50 @@ const PeopleModels = {
       if (variant % 2 === 0) { L.blob(mb, [0, 1.76, 0.0], [0.11, 0.035, 0.115], cloth(P.coat.map((v) => v * 0.7), I.head), 2.2, su, 6); L.blob(mb, [0, 1.75, 0.105], [0.09, 0.008, 0.05], cloth(P.coat.map((v) => v * 0.7), I.head), 3, su, 4); }
       else cap(hair(I.head), [0, 1.73, -0.015], [0.108, 0.075, 0.112], 2);
     }
+  },
+  visoredHead(mb,C,variant) {
+    const {P,cloth,leath,lod}=C, bone=PB.head;
+    const solid=(color,rough=.45,metal=.14)=>({color,rough,metal,bone});
+    const shell=solid(P.helmet), band=solid(P.band,.33), black=solid([.052,.085,.113],.51), ivory=solid([.9,.855,.72]);
+    const n=lod?10:20;
+    // One helmet shell, with a soft square section, brow overhang and side pods.
+    const profile=(rows,o)=>loftRings(mb,rows.map(([y,w,d,z])=>Array.from({length:n},(_,i)=>{
+      const a=i*2*Math.PI/n, k=t=>Math.sign(t)*Math.pow(Math.abs(t),.7);
+      return [w*k(Math.sin(a)),y,z+d*k(Math.cos(a))];
+    })),o);
+    profile([[1.551,.061,.077,.02],[1.59,.094,.105,.012],[1.69,.119,.13,0],[1.72,.11,.125,0]],black);
+    profile([[1.696,.132,.144,0],[1.722,.137,.15,0],[1.762,.126,.14,-.005],[1.806,.087,.1,-.01],[1.819,.046,.056,-.015]],shell);
+    profile([[1.704,.136,.149,.002],[1.721,.138,.153,.002]],band);
+    // The wraparound mirrored shield follows the brow and cuts up over the nose.
+    const lens=(scale,offset,o)=>{
+      const rows=[[1.643,.72],[1.653,.96],[1.684,1],[1.698,.92],[1.706,.74]];
+      const rings=rows.map(([y,w],j)=>Array.from({length:n},(_,i)=>{
+        const a=i*2*Math.PI/n,x=.121*w*Math.sin(a)*scale;
+        const brow = j < 2 ? .012 * Math.max(0, 1 - Math.abs(x) * 24) : .032 * Math.abs(x);
+        return [x,1.674+(y-1.674)*scale+brow,.119+.036*Math.cos(a)-3.4*x*x+offset];
+      }));
+      loftRings(mb,rings,o);
+    };
+    lens(1.16,0,black);
+    const warm=P.band[0]>.7;
+    lens(1,.007,{bone,rough:.15,metal:.29,emissive:.22,colorFn:([x,y])=>{
+      const t=clamp((y-1.64)*15,0,1), edge=Math.abs(x)*4;
+      const c=warm?[.85,.23,.06]:[.04,.41,.73];
+      return c.map((v,i)=>v*(.43+t-edge)+[.15,.48,.56][i]*t*t);
+    }});
+    for(const side of [-1,1]) {
+      PM.blob(mb,[side*.12,1.658,-.008],[.028,.052,.048],black,3,10,6);
+      PM.blob(mb,[side*.14,1.66,-.008],[.014,.037,.032],shell,3,8,6);
+      mb.box([side*.154,1.66,-.007],[.002,.006,.016],band);
+      if(lod) continue;
+      mb.tube([[side*.046,1.79,.108],[side*.042,1.762,.14],[side*.04,1.728,.149]],.005,5,ivory);
+      mb.tube([[side*.105,1.632,.046],[side*.071,1.604,.101],[side*.049,1.578,.11]],[.014,.012,.01],6,shell);
+      mb.tube([[side*.064,1.695,.142],[side*.039,1.699,.154],[side*.01,1.699,.158]],[.001,.002,.0015],4,{...ivory,emissive:.55});
+    }
+    PM.blob(mb,[0,1.601,.104],[.058,.035,.026],shell,3.4,10,6);
+    for(let i=-2;i<=2;i++) mb.box([i*.014,1.601,.13-.0015*Math.abs(i)],[.003,.013-Math.abs(i)*.002,.002],black);
+    mb.box([0,1.625,.126],[.019,.003,.003],band);
+    if(!lod) for(let i=0;i<=variant;i++) mb.box([-.018+i*.012,1.742,.151],[.003,.008,.003],ivory);
   },
   webbing(mb, era, team, variant, r, C) {
     const I = PB, L = PM, { cloth, leath, metal, P, su, sv } = C;
@@ -250,6 +429,17 @@ const PeopleModels = {
     mb.tube([[0.165, 0.9, -0.06], [0.165, 1.0, -0.06]], [0.042, 0.042], 10, cloth([0.32, 0.31, 0.25], I.pelvis));
     if (variant % 2) L.blob(mb, [-0.16, 0.91, -0.06], [0.03, 0.07, 0.028], leath(strapC, I.pelvis), 3, 8, 6);
     if (modern) {
+      // Shoulder yoke, woven chest loops and contrasting identification patch.
+      if (!C.lod) {
+        for (const side of [-1,1]) {
+          mb.box([side*.107,1.396,.103],[.026,.093,.018],leath(P.gear,I.chest));
+          mb.box([side*.107,1.407,.126],[.029,.018,.008],metal([.43,.4,.34],I.chest));
+          mb.box([side*.107,1.407,.135],[.019,.01,.003],cloth(strapC,I.chest));
+        }
+        for(let i=0;i<3;i++) mb.box([0,1.252+i*.026,.148],[.125,.006,.004],cloth(P.gear,I.chest));
+        mb.box([0,1.35,.141],[.061,.019,.005],cloth([.14,.17,.18],I.chest));
+        for(const x of [-.029,0,.029]) mb.box([x,1.35,.147],[.009,.009,.002],cloth(P.band,I.chest));
+      }
       // plate carrier with magazine pouches and a radio
       L.blob(mb, [0, 1.25, 0.01], [0.165, 0.15, 0.13], leath(P.gear, I.chest), 3.2, su, sv);
       for (const x of [-0.1, 0, 0.1]) L.blob(mb, [x, 1.17, 0.135], [0.038, 0.055, 0.02], leath(P.gear.map((v) => v * 0.85), I.chest), 3, 8, 6);
@@ -342,8 +532,13 @@ class Puppet {
     // land: a spring that dips the pelvis
     if (this._wasAir && st.onGround) this.landV -= 0.9 * Math.min(1, this._airT || 0);
     this._wasAir = !st.onGround && !st.inWater; this._airT = this._wasAir ? (this._airT || 0) + dt : 0;
-    this.landV += (-this.land * 160 - this.landV * 18) * dt; this.land += this.landV * dt;
-    if (sp > 0.15) { const l = Math.hypot(st.vx, st.vz); this.dirX = lerp(this.dirX, st.vx / l, k(10)); this.dirZ = lerp(this.dirZ, st.vz / l, k(10)); }
+    // Substep the landing spring on sparse animation ticks to avoid an unstable bounce.
+    const steps = Math.max(1, Math.ceil(dt * 60)), h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      this.landV += (-this.land * 160 - this.landV * 18) * h;
+      this.land += this.landV * h;
+    }
+    if (sp > 0.15) { const l = Math.hypot(st.vx, st.vz) || 1; this.dirX = lerp(this.dirX, st.vx / l, k(10)); this.dirZ = lerp(this.dirZ, st.vz / l, k(10)); }
     if (st.dead >= 0) { this._death(st, dt); this._skin(out); return; }
     // stride: one cycle is two steps; the phase follows distance so feet do not slide
     const stride = lerp(1.15, 2.1, this.run) * (1 - this.crouch * 0.3);
@@ -355,7 +550,7 @@ class Puppet {
     const shift = Math.sin(this.t * 0.35 + this.seed * 3) * (1 - W) * (1 - this.aim * 0.6);
     const lq = this.lq, lt = this.lt;
     for (let i = 0; i < PB_N; i++) { lq[i].identity(); lt[i].set(0, 0, 0); }
-    const bob = (0.028 + this.run * 0.035) * W, drop = this.crouch * 0.4 + this.run * 0.05 + this.seat * 0;
+    const bob = (0.023 + this.run * 0.023) * W, drop = this.crouch * 0.4 + this.run * 0.05 + this.seat * 0;
     lt[PB.pelvis].set(Math.sin(ph) * 0.028 * W * (1 - this.run * 0.5) + shift * 0.035, -drop - bob * (0.5 + 0.5 * Math.cos(ph * 2)) + this.land * 0.35 + breath * 0.003, 0);
     const fwdLean = this.run * 0.22 + this.sprint * 0.12 + this.crouch * 0.28 - (this.dirZ < -0.3 ? 0.08 * W : 0);
     qEuler(lq[PB.pelvis], fwdLean * 0.3, Math.sin(ph) * 0.12 * W, -Math.sin(ph) * 0.04 * W + shift * 0.03);
@@ -365,7 +560,7 @@ class Puppet {
     qEuler(lq[PB.chest], fwdLean * 0.25 - pitch * 0.36 * (0.3 + aim * 0.7) - breath * 0.02, -0.12 * aim, 0);
     const headComp = -(fwdLean * 1.0) + pitch * 0.74 * (0.3 + aim * 0.7);
     qEuler(lq[PB.neck], -pitch * 0.2 - headComp * 0.45, 0.06 * aim, 0);
-    qEuler(lq[PB.head], -pitch * 0.25 - headComp * 0.55 + this.flinch * 0.2, 0.08 * aim, 0.1 * aim);
+    qEuler(lq[PB.head], -pitch * 0.25 - headComp * 0.55 + this.flinch * 0.2, 0.08 * aim + shift*.105*(1-this.seat), 0.074 * aim + breath*.022);
     // swimming lays the body out and seated folds the hips
     if (this.swim > 0.01) { _pq[0].copy(lq[PB.pelvis]); qEuler(_pq[1], 1.25 * this.swim, 0, 0); lq[PB.pelvis].copy(_pq[0]).slerp(_pq[1], this.swim); lt[PB.pelvis].y -= this.swim * 0.6; }
     if (this.seat > 0.01) lt[PB.pelvis].y -= this.seat * 0.42;

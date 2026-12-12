@@ -51,7 +51,7 @@ const Lobby = {
     this.root.addEventListener('keyup', (e) => e.stopPropagation());
     this.box = document.createElement('div'); this.box.className = 'bxl-box'; this.root.appendChild(this.box);
     document.body.appendChild(this.root);
-    let nm = ''; try { nm = localStorage.getItem('bfx.name') || ''; } catch (e) { /* no storage */ }
+    let nm = ''; try { nm = localStorage.getItem('bfx2.name') || ''; } catch (e) { /* no storage */ }
     if (!nm) nm = 'Player' + (100 + Math.floor(Math.random() * 900));
     NET.setMe({ name: nm });
     NET.on('roster', () => { if (this.state === 'room') this.renderRoomSoon(); });
@@ -128,7 +128,7 @@ const Lobby = {
     // left: name, rooms, code
     let c = mk('div', 'bxl-card', L); mk('h2', null, c, 'Your name');
     const nm = mk('input', null, c); nm.type = 'text'; nm.maxLength = 18; nm.value = NET.name; nm.spellcheck = false;
-    nm.onchange = () => { NET.setMe({ name: nm.value }); try { localStorage.setItem('bfx.name', NET.name); } catch (e) { /* ignore */ } nm.value = NET.name; };
+    nm.onchange = () => { NET.setMe({ name: nm.value }); try { localStorage.setItem('bfx2.name', NET.name); } catch (e) { /* ignore */ } nm.value = NET.name; };
     c = mk('div', 'bxl-card', L);
     const hr = mk('div', 'row', c); const hh = mk('h2', 'grow', hr, 'Public games'); hh.style.margin = '0';
     const rf = mk('button', null, hr, 'Refresh'); rf.onclick = () => this.refreshRooms();

@@ -14,15 +14,16 @@ const PRESETS = {
 };
 
 const Settings = {
-  preset: 'high', renderDist: 0, shadows: 'preset', dynRes: true, fov: 74, sensitivity: 1.0, volume: 0.8, dayLength: 20, bob: true, planeStick: true, // BX: planes: the down arrow pulls the nose up (a flight stick)
-  load() { try { Object.assign(this, JSON.parse(localStorage.getItem('ashlar.settings') || '{}')); } catch (e) { /* storage unavailable */ } if (QS.get('preset') && PRESETS[QS.get('preset')]) this.preset = QS.get('preset'); },
-  save() { try { localStorage.setItem('ashlar.settings', JSON.stringify({ preset: this.preset, renderDist: this.renderDist, shadows: this.shadows, dynRes: this.dynRes, fov: this.fov, sensitivity: this.sensitivity, volume: this.volume, dayLength: this.dayLength, bob: this.bob, planeStick: this.planeStick })); } catch (e) { /* ignore */ } },
+  preset: 'high', renderDist: 0, horizon: 0, shadows: 'preset', dynRes: true, fov: 74, sensitivity: 1.0, volume: 0.8, dayLength: 20, bob: true, planeStick: true, // BX: planes: the down arrow pulls the nose up (a flight stick)
+  load() { try { Object.assign(this, JSON.parse(localStorage.getItem('bfx2.settings') || '{}')); } catch (e) { /* storage unavailable */ } if (QS.get('preset') && PRESETS[QS.get('preset')]) this.preset = QS.get('preset'); },
+  save() { try { localStorage.setItem('bfx2.settings', JSON.stringify({ preset: this.preset, renderDist: this.renderDist, horizon: this.horizon, shadows: this.shadows, dynRes: this.dynRes, fov: this.fov, sensitivity: this.sensitivity, volume: this.volume, dayLength: this.dayLength, bob: this.bob, planeStick: this.planeStick })); } catch (e) { /* ignore */ } },
 };
 Settings.load();
 let Q = Object.assign({}, PRESETS[DEMO ? 'ultra' : Settings.preset] || PRESETS.high);
 function applyQuality() {
   Q = Object.assign({}, PRESETS[DEMO ? 'ultra' : Settings.preset] || PRESETS.high);
   if (!DEMO && Settings.renderDist) Q.viewDist = Settings.renderDist;
+  if (!DEMO && [1024, 1536, 2048, 2560].includes(Settings.horizon)) Q.lodDist = Settings.horizon;
   if (!DEMO && Settings.shadows !== 'preset') {
     Q.shadowRes = { off: 0, low: 1024, medium: 1536, high: 2048, ultra: 4096 }[Settings.shadows];
   }
@@ -38,7 +39,7 @@ const U = {
   uSunDir: { value: V3(0.4, 0.7, 0.3).normalize() }, uMoonDir: { value: V3(-0.4, -0.7, -0.3).normalize() }, uLightDir: { value: V3(0.4, 0.7, 0.3).normalize() },
   uLightColor: { value: V3(8, 7.5, 7) }, uSunIllum: { value: 13.0 }, uMoonIllum: { value: V3(0.2, 0.26, 0.4) }, uNight: { value: 0 },
   uSH: { value: Array.from({ length: 9 }, () => V3()) }, uBounce: { value: V3(0.1, 0.08, 0.05) },
-  uRain: { value: 0 }, uWetness: { value: 0 }, uPuddle: { value: 0 }, uSnowCover: { value: 0 }, uSnowfall: { value: 0 }, uStorm: { value: 0 }, uFlash: { value: 0 }, uFlashPos: { value: V3() },
+  uRain: { value: 0 }, uWetness: { value: 0 }, uPuddle: { value: 0 }, uSnowCover: { value: 0 }, uLookout: { value: V2(1e6,1e6) }, uSnowfall: { value: 0 }, uStorm: { value: 0 }, uFlash: { value: 0 }, uFlashPos: { value: V3() },
   uCloudCover: { value: 0.45 }, uCloudDensity: { value: 1.0 }, uCloudOffset: { value: V2() },
   uFogDensity: { value: 0.0009 }, uFogHeight: { value: 0.045 }, uFogBase: { value: SEA }, uHaze: { value: 1.0 }, uCamSky: { value: 1.0 }, uUnderwater: { value: 0 }, uWaterColor: { value: V3(0.02, 0.12, 0.14) },
   uPlayerPos: { value: V3() }, uGrassDist: { value: Q.grassDist }, uBreak: { value: V4(0, -999, 0, 0) },

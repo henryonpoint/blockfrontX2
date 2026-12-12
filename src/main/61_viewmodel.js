@@ -162,7 +162,7 @@ const Viewmodel = {
     if (this.eatAmt > 0) { x = lerp(x, 0.07, this.eatAmt); y = lerp(y, -0.2 + Math.sin(t * 19) * 0.014, this.eatAmt); z = lerp(z, -0.42, this.eatAmt); rz = lerp(rz, 0.5, this.eatAmt); }
     // follow the camera in view space
     this.root.position.copy(cam.position); this.root.quaternion.copy(cam.quaternion);
-    this.hand.position.set(x, y, z); this.hand.rotation.set(rx, ry, rz, 'YXZ'); this.hand.scale.setScalar(0.96);
+    this.hand.position.set(x + .016, y - .038, z - .03); this.hand.rotation.set(rx, ry, rz, 'YXZ'); this.hand.scale.setScalar(0.96);
     this.root.updateMatrixWorld(true);
     const l = world.getLight(Math.floor(cam.position.x), cam.position.y, Math.floor(cam.position.z));
     const k = 1 - Math.exp(-dt * 9);

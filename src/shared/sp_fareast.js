@@ -18,6 +18,7 @@ const FX = {
   BRIDGE: { v: 206, half: 5 },
   GATE: { v: -40 },                             // the great gate on the pass road
   RUNWAY: { u0: 110, u1: 530, v: -470, half: 15 },
+  PEAK: { u:356, v:504, h:206, start:332, end:480 },
   TOWER: { u: 334, v: 232 },                     // the Sky Lantern tower
   CROSS: { u: 292, v: 0 },                       // the scramble crossing
   HWY: { u: 228, half: 6, y: SEA + 18 },         // elevated expressway along v
@@ -90,11 +91,30 @@ Object.assign(WorldGen.prototype, {
     if (ch > 0) { h = lerp(h, SEA - 6, ch); river = ch; }
     // the runway's west approach stays below the glide slope across the river and the foothills
     if (u < R.u0 - 30 && Math.abs(v - R.v) < 60) { const d = R.u0 - u, glide = FX.CITY_H - 1 + d * 0.06; if (h > glide) h = lerp(h, glide, sstep(60, 30, Math.abs(v - R.v)) * sstep(340, 260, d) * w); }
+    // A wooded headland above the north end of Lumen Bay. The old street
+    // leads straight into a lantern stair, with a rise of at most one block.
+    const P = FX.PEAK;
+    o.fxPeak = 0;
+    if (Math.abs(u-P.u) < 120 && v >= P.start-4 && v < P.v+154) {
+      const side = Math.abs(u-P.u), d = Math.hypot(side*1.34,v-P.v);
+      const hill = sstep(154,24,d)*sstep(716,665,Math.hypot(u,v));
+      if (hill > 0 || (side < 15 && v <= P.end)) {
+        const crags = this.sD.n2(x/26,z/26)*32*hill*(1-hill);
+        h = lerp(h,P.h,hill)+crags;
+        if (v <= P.end) {
+          const stair = FX.CITY_H + Math.round((P.h-FX.CITY_H)*clamp((v-P.start)/(P.end-P.start),0,1));
+          h = lerp(h,stair,sstep(15,4,side));
+        }
+        o.fxPeak = 1;
+        urban = village = 0;
+      }
+    }
     o.urban = urban; o.village = Math.max(o.village, village); o.river = river; o.lake = 0; o.swamp = 0; o.wl = wl;
-    o.fxCity = city > 0.5 ? 1 : 0;
+    o.fxCity = !o.fxPeak && city > 0.5 ? 1 : 0;
     return h;
   },
   fxSurface(x, y, z, c, slope, talus, n1, n2) {
+    if (c.fxPeak) return slope > 1.8 ? [B.stone,B.stone,2] : [B.grass,B.dirt,2];
     if (c.paddy && c.wl) return [B.mud, B.clay, 2];
     if (c.paddy) return [B.grass, B.dirt, 2];
     if (c.wl && y < c.wl) return [B.gravel, B.clay, 2];
@@ -107,6 +127,11 @@ Object.assign(WorldGen.prototype, {
   },
   // ------------------------------------------------------------ plants
   fxTree(c, r, r2, clearing) {
+    if (c.fxPeak) {
+      const side = Math.abs(c.au-FX.PEAK.u);
+      if (side < 9 || Math.hypot(side*1.34,c.av-FX.PEAK.v) < 32 || r > .45) return null;
+      return r2 < .5 ? 'pine' : r2 < .77 ? 'maple' : 'blossom';
+    }
     if (c.urban > 0.3 || c.paddy || c.wl || c.river > 0.2) return null;
     if (c.au > fxRiverU(c.av) + 30) return null;
     if (this.fxNoTree(c.au, c.av)) return null;
@@ -189,10 +214,55 @@ Object.assign(WorldGen.prototype, {
   fxColumn(a, u, v, x, z, set, get, c) {
     if (u * u + v * v > 720 * 720) return;
     const ru = fxRiverU(v), g = Math.floor(c.h);
+    if (c.fxPeak) return this.fxPeakColumn(u,v,set,g);
     if (Math.abs(v - FX.BRIDGE.v) <= FX.BRIDGE.half + 1 && Math.abs(u - ru) < 52 && this.fxBridge(u, v, ru, set, g)) return;
     if (Math.abs(v - FX.RAIL.v) <= FX.RAIL.half + 1 && u >= FX.RAIL.u0 - 1 && u < fxCoastU(v) - 6 && this.fxRail(u, v, set, g)) return;
     if (u > ru + 30) { this.fxCityColumn(u, v, x, z, set, get, c, g, ru); return; }
     this.fxOldColumn(u, v, x, z, set, get, c, g, ru);
+  },
+  fxLookout() {
+    buildAreas(this.seed);
+    const a = AREA.fareast;
+    const [x,z] = areaToWorld(a,FX.PEAK.u,FX.PEAK.v-14);
+    return { x,z,y:FX.PEAK.h+1.1,yaw:Math.atan2(-a.dirZ,a.dirX) };
+  },
+  fxPeakColumn(u,v,set,g) {
+    const P = FX.PEAK, x = u-P.u, z = v-P.v, side = Math.abs(x);
+    if (z < -18 && side <= 4) {
+      set(g,side === 4 ? B.stone_bricks : side === 3 ? B.lacquer_wood : B.cobble);
+      for (let y=1;y<=3;y++) set(g+y,0);
+      if (side === 4 && v%10 === 0) {
+        set(g+1,B.stone_bricks); set(g+2,B.lamp); set(g+3,B.jade_tile);
+      }
+    }
+    // Open veranda facing the bay, with a central stair entrance and
+    // clear lines of sight between the posts. The roof has two upswept tiers.
+    if (Math.hypot(x*1.34,z)>24 || side>11 || z>10 || z< -18) return;
+    const H = P.h;
+    set(H-1,B.stone_bricks);
+    set(H,side===11 || z===-18 || z===10 ? B.stone_bricks : B.oak_planks);
+    for (let y=1;y<=6;y++) set(H+y,0);
+    if (side===11 || z===10 || (z===-18 && side>3)) {
+      set(H+1,B.lacquer_wood);
+      if ((side%5===0 && z===-18) || (side===11 && (z+18)%7===0)) {
+        set(H+2,B.lamp); set(H+3,B.jade_tile);
+      }
+    }
+    if (side===8 && z>=-13 && z<=-9) set(H+1,B.oak_planks);
+    if (side===7 && Math.abs(z)===5) {
+      for (let y=1;y<=6;y++) set(H+y,y===1 ? B.stone_bricks : y===5 ? B.gold_leaf : B.lacquer_wood);
+    }
+    if ((side<=7 && Math.abs(z)===5) || (side===7 && Math.abs(z)<=5)) set(H+6,B.lacquer_wood);
+    if (side===6 && Math.abs(z)===5) set(H+5,B.lamp);
+    this.fxRoof(x,z,10,8,H+7,set,B.jade_tile,.86,B.gold_leaf);
+    if (side<=5 && Math.abs(z)<=3) {
+      for(let y=9;y<=14;y++) {
+        const frame = side===5 || Math.abs(z)===3;
+        if (frame) set(H+y,y===9 || y>=13 || side===5 && Math.abs(z)===3 ? B.lacquer_wood : B.shoji);
+        else if (y===12 && x%4===0 && !z) set(H+y,B.lamp);
+      }
+      this.fxRoof(x,z,7,5,H+13,set,B.glazed_tile,.85,B.gold_leaf);
+    }
   },
   // ------------------------------------------------------------ the old side
   fxOldColumn(u, v, x, z, set, get, c, g, ru) {
@@ -260,7 +330,31 @@ Object.assign(WorldGen.prototype, {
     const pu = u - FX.TOWN[0] - cu * 22, pv = v - FX.TOWN[2] - cv * 18;
     if (pu < 3 || pv < 3) { set(H, B.gravel); return true; }
     const r = mulberry32(ihash(cu, cv, 0xfe, this.seed));
-    if (r() < 0.2) { if (((pu * 7 + pv * 3) % 11) === 0) set(H + 1, B.bush); else if (((pu * 5 + pv) % 17) === 0) { set(H + 1, B.stone_bricks); set(H + 2, B.lamp); } return true; }
+    if (r() < 0.2) {
+      // Market lots have paired stalls, or a single stall beside a planted tea court.
+      const garden = r() < .45, jade = r() < .5;
+      const du = pu<12 ? pu-7 : pu-17, dv = pv-10, side = Math.abs(du);
+      set(H,side<=3 && Math.abs(dv)<=3 ? B.oak_planks : B.gravel);
+      if (garden && pu>=12) {
+        if (side<=2 && Math.abs(dv)<=2) {
+          set(H,B.moss_block);
+          if (side===2 || Math.abs(dv)===2) set(H+1,B.bush);
+          if (!side && !dv) {set(H+1,B.stone_bricks);set(H+2,B.lamp);set(H+3,B.jade_tile);}
+        }
+        if (side<=2 && dv===4) set(H+1,B.oak_planks);
+      } else {
+        if (side===3 && Math.abs(dv)===2) for(let y=1;y<=4;y++) set(H+y,B.lacquer_wood);
+        if (side<3 && dv===-2) {
+          set(H+1,B.oak_planks);
+          if (side===2) set(H+2,jade ? B.terracotta : B.bush);
+        }
+        if (side===2 && dv===-3) set(H+4,B.lamp);
+        if (side<=3 && Math.abs(dv)===2) set(H+4,B.lacquer_wood);
+        this.fxRoof(du,dv,4,3,H+5,set,jade !== (pu<12) ? B.jade_tile : B.glazed_tile,.76,B.gold_leaf);
+      }
+      if ((pu===4 || pu===20) && pv===4) { set(H+1,B.lacquer_wood);set(H+2,B.lamp);set(H+3,B.jade_tile); }
+      return true;
+    }
     const hu = 3 + Math.floor(r() * 2), hv = 3 + Math.floor(r() * 2), HU = 22 - hu - 2, HV = 18 - hv - 1;
     const two = r() < 0.35, jade = r() < 0.18, rise = 0.55 + r() * 0.35;
     const u0 = 3 + hu - 1, u1 = 3 + HU, v0 = 3 + hv - 1, v1 = 3 + HV - 1;
@@ -277,11 +371,16 @@ Object.assign(WorldGen.prototype, {
         if (edge) {
           const post = corner || (Math.round(Math.abs(du) + Math.abs(dv)) % 4 === 0);
           id = post ? B.lacquer_wood : (y === H + 1 ? B.stone_bricks : (y - H) % 4 === 2 || (y - H) % 4 === 3 ? B.shoji : B.plaster);
-          if (!post && y <= H + 3 && Math.abs(dv) > ev - 1 && Math.abs(du) < 1 && dv < 0) id = 0; // the door on the lane
+          if (y <= H + 3 && Math.abs(dv) > ev - 1 && Math.abs(du) < 1 && dv < 0) id = 0; // the door on the lane
         } else if (two && y === H + 4) id = B.oak_planks;
         set(y, id);
       }
       if (!edge && Math.abs(du) < 1 && Math.abs(dv) < 1) set(H + 3, B.lamp);
+    }
+    if (pv===v0-1 && Math.abs(du)<=3) {
+      set(H+4,jade ? B.lacquer_wood : B.jade_tile);
+      if (Math.abs(du)>=2) set(H+3,B.lamp);
+      if (Math.abs(du)<1) set(H,B.stone_bricks);
     }
     // a skirt roof between storeys, then the main roof
     if (two && !inW && Math.abs(du) <= ex + 1.5 && Math.abs(dv) <= ev + 1.5) set(H + 5, B.glazed_tile);
@@ -438,6 +537,7 @@ Object.assign(WorldGen.prototype, {
     if (L) return L;
     const u0 = 100 + 64 * i + 8, u1 = 100 + 64 * (i + 1) - 8, v0 = 64 * j + 8, v1 = 64 * (j + 1) - 8;
     L = { i, j, u0, u1, v0, v1, kind: 'none', b: [], trees: [] };
+    if (i>=2 && i<=5 && j>=5) { this.structCache.set(key,L); return L; }
     const A = FX.ALLEY, T = FX.TOWER;
     const ok = u0 > Math.max(fxRiverU(v0), fxRiverU(v1), fxRiverU((v0 + v1) / 2)) + 42 && u1 < Math.min(fxCoastU(v0), fxCoastU(v1)) - 14 && Math.hypot(Math.max(Math.abs(u0), Math.abs(u1)), Math.max(Math.abs(v0), Math.abs(v1))) < 700 && Math.abs((v0 + v1) / 2 - FX.RUNWAY.v) > 70;
     if (!ok) { this.structCache.set(key, L); return L; }
@@ -691,6 +791,9 @@ Object.assign(WorldGen.prototype, {
   top_fareast(a, u, v) {
     if (u * u + v * v > 720 * 720) return null;
     const ru = fxRiverU(v);
+    if (Math.abs(u-FX.PEAK.u)<=10 && Math.abs(v-FX.PEAK.v)<=8) {
+      return {h:FX.PEAK.h+ (Math.abs(v-FX.PEAK.v)<=5 ? 15 : 9), layer:LAYER.jade_tile};
+    }
     if (u > ru + 42 && u < fxCoastU(v) - 9 && Math.abs(v - FX.RUNWAY.v) > 44) {
       const T = FX.TOWER;
       if (Math.abs(u - T.u) <= 10 && Math.abs(v - T.v) <= 10) return { h: Math.abs(u - T.u) <= 3 && Math.abs(v - T.v) <= 3 ? 250 : FX.CITY_H + 100, layer: LAYER.steel_beam };

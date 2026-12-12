@@ -26,6 +26,12 @@ uniform vec4 uRainMapInfo;
 uniform vec3 uCamPos;
 uniform float uTime, uFrame, uTexSize;
 uniform float uWetness, uPuddle, uSnowCover, uRain;
+uniform vec2 uLookout;
+// The coastal hill is wooded up to its summit. Weather can still deposit snow.
+float alpineCover(vec3 p) {
+  vec2 offset = p.xz - uLookout;
+  return smoothstep(130.*130.,180.*180.,dot(offset,offset));
+}
 uniform float uObjFlags;
 ${G_COMMON}
 ${G_GBUF}
@@ -334,7 +340,7 @@ void main(){
   if (layerI != ${LAYER.lava} && matClass != 2.0) {
     float sn = texture(uNoiseTex, vWorld.xz / 9.0).a;
     float alt = smoothstep(146.0, 172.0, vWorld.y + (m1 - 0.5) * 26.0 + (sn - 0.5) * 9.0);
-    float cover = max(alt, uSnowCover * rainExposure(vWorld, Ng.y, sky));
+    float cover = max(alt * alpineCover(vWorld), uSnowCover * rainExposure(vWorld, Ng.y, sky));
     if (cover > 0.001 && sky > 0.6) {
       float s = sat((upness * 1.4 - 0.55 + cover * 0.75 + (0.55 - height) * 0.35 + (sn - 0.5) * 0.7) * 2.2) * sat(cover * 1.6) * step(0.3, Ng.y);
       if (s > 0.0) {
@@ -490,7 +496,7 @@ void main(){
   albedo *= 0.88 + m * 0.26;
   if (uWetness > 0.001) { float e = rainExposure(vWorld, 1.0, vLight.a) * uWetness; albedo *= mix(1.0, 0.72, e); rough = mix(rough, 0.2, e); }
   if (uSnowCover > 0.001 || vWorld.y > 150.0) {
-    float s = max(uSnowCover * 0.85, smoothstep(150.0, 174.0, vWorld.y)) * sat(N.y * 1.6 - 0.35) * smoothstep(0.6, 0.9, vLight.a);
+    float s = max(uSnowCover * 0.85, smoothstep(150.0, 174.0, vWorld.y)*alpineCover(vWorld)) * sat(N.y * 1.6 - 0.35) * smoothstep(0.6, 0.9, vLight.a);
     albedo = mix(albedo, vec3(0.72, 0.77, 0.84), s); rough = mix(rough, 0.7, s);
   }
   float ao = nr.w * vTint.a * (0.72 + 0.28 * alb.a);
@@ -656,7 +662,7 @@ void main(){
 const G_SHADOW_GRASS_FRAG = 'precision highp float; in vec3 vWorld; in vec3 vNormal; in vec4 vLight; in vec4 vTint; in vec2 vUv; layout(location = 0) out vec4 o; void main(){ o = vec4(1.0); }';
 
 // ---------------------------------------------------------------- material factory
-const surfUniforms = (extra = {}) => Object.assign(uni('uFarHeight', 'uFarInfo', 'uAlbedoArr', 'uNormalArr', 'uExtraArr', 'uLayerParams', 'uNoiseTex', 'uWaterNormals', 'uRainMap', 'uRainMapInfo', 'uCamPos', 'uTime', 'uFrame', 'uTexSize', 'uWetness', 'uPuddle', 'uSnowCover', 'uRain', 'uWind', 'uLightDir', 'uPomSteps', 'uBreak'), { uObjFlags: { value: 0 } }, extra);
+const surfUniforms = (extra = {}) => Object.assign(uni('uFarHeight', 'uFarInfo', 'uAlbedoArr', 'uNormalArr', 'uExtraArr', 'uLayerParams', 'uNoiseTex', 'uWaterNormals', 'uRainMap', 'uRainMapInfo', 'uCamPos', 'uTime', 'uFrame', 'uTexSize', 'uWetness', 'uPuddle', 'uSnowCover', 'uLookout', 'uRain', 'uWind', 'uLightDir', 'uPomSteps', 'uBreak'), { uObjFlags: { value: 0 } }, extra);
 const WorldMats = {
   init() {
     const mk = (vs, fs, uniforms, extra = {}) => new THREE.ShaderMaterial(Object.assign({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms }, extra));

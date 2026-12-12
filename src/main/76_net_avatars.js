@@ -114,7 +114,7 @@ class Avatar {
 }
 
 // ---------------------------------------------------------------- one remote player: interpolation buffer, avatar, damageable proxy, tag
-const RP_N = 10, RP_F = 11;   // buffer slots, floats per slot: t x y z yaw pitch vx vy vz flags health
+const RP_N = 10, RP_F = 12;   // buffer slots, floats per slot: t x y z yaw pitch vx vy vz flags health kit
 const RP_DELAY = 0.11;        // seconds of interpolation delay
 class RemotePlayer {
   constructor(id, nid, name, team) {
@@ -132,12 +132,19 @@ class RemotePlayer {
     });
   }
   // a state arrived at local time t (seconds)
-  push(t, x, y, z, yaw, pitch, vx, vy, vz, flags, health) {
+  push(t, x, y, z, yaw, pitch, vx, vy, vz, flags, health, kit = 0) {
     const b = this.buf, i = this.head * RP_F;
+    // Do not interpolate through the world on a respawn or teleport.
+    if (this.count) {
+      const j = ((this.head + RP_N - 1) % RP_N) * RP_F;
+      if ((x-b[j+1])**2 + (y-b[j+2])**2 + (z-b[j+3])**2 > 32**2) this.count = 0;
+    }
+    b[i + 11] = kit;
     b[i] = t; b[i + 1] = x; b[i + 2] = y; b[i + 3] = z; b[i + 4] = yaw; b[i + 5] = pitch; b[i + 6] = vx; b[i + 7] = vy; b[i + 8] = vz; b[i + 9] = flags; b[i + 10] = health;
     this.head = (this.head + 1) % RP_N; if (this.count < RP_N) this.count++;
     if (!this.seen) { this.seen = true; this.pos.set(x, y, z); }
   }
+  setLatestKit(code) { this.buf[((this.head + RP_N - 1) % RP_N) * RP_F + 11] = code; }
   // fill pos, yaw, pitch, vel, flags for render time t
   sample(t) {
     const n = this.count; if (!n) return;
@@ -149,7 +156,7 @@ class RemotePlayer {
       c = idx;
     }
     if (a < 0) a = c;          // before the oldest: hold it
-    const hi = this.head * RP_F;
+    this.kit = b[a + 11] | 0;
     if (c < 0 || a === c) {    // after the newest: extrapolate a little with the velocity
       const dt = Math.min(0.15, Math.max(0, t - b[a]));
       this.pos.set(b[a + 1] + b[a + 6] * dt, b[a + 2] + b[a + 7] * dt, b[a + 3] + b[a + 8] * dt);
@@ -160,7 +167,8 @@ class RemotePlayer {
     this.pos.set(lerp(b[a + 1], b[c + 1], f), lerp(b[a + 2], b[c + 2], f), lerp(b[a + 3], b[c + 3], f));
     let dy = b[c + 4] - b[a + 4]; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
     this.yaw = b[a + 4] + dy * f; this.pitch = lerp(b[a + 5], b[c + 5], f);
-    this.vel.set(b[c + 6], b[c + 7], b[c + 8]); this.flags = b[c + 9] | 0; this.health = b[c + 10];
+    this.vel.set(lerp(b[a+6], b[c+6], f), lerp(b[a+7], b[c+7], f), lerp(b[a+8], b[c+8], f));
+    this.flags = b[a + 9] | 0; this.health = b[a + 10];
   }
   dispose() {
     BX.unregisterDamageable(this.damageable);
@@ -213,6 +221,8 @@ const Remotes = {
         const sp = Math.hypot(r.vel.x, r.vel.z);
         const P = this._pose || (this._pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, crouch: false, aiming: false, firing: false, dead: 0, hit: 0, air: false });
         P.x = r.pos.x; P.y = r.pos.y; P.z = r.pos.z; P.yaw = r.yaw; P.pitch = r.pitch; P.speed = sp; P.crouch = !!(fl & 2); P.aiming = !!(fl & 32); P.firing = !!(fl & 64); P.dead = r.deadT; P.hit = clamp(r.hitT / 0.25, 0, 1); P.air = !(fl & 1) && !(fl & 8) && !(fl & 128);
+        P.kit = r.kit; P.vx = r.vel.x; P.vz = r.vel.z;
+        P.swimming = !!(fl & 128); P.air = !!(fl & 8) || P.air;
         r.avatar.setVisible(true);
         if (r.custom) r.avatar.setPose(P); else r.avatar.setPose(P, dt, world);
       } else if (r.avatar) r.avatar.setVisible(false);

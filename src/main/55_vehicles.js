@@ -116,6 +116,38 @@ function vLoads(pts, comZ) {
   const ff = clamp((zr - comZ) / (zr - zf), 0.08, 0.92);
   return pts.map((p) => (p.z <= comZ ? ff / F.length : (1 - ff) / R.length));
 }
+// Painted fleet families. RGB entries are sRGB like the existing paint lists.
+// Style 1 = rally stripe, 2 = swept wing tips, 3 = hull band, 4 = service
+// sash, 5 = expedition band. Leave emergency colors and custom paints intact.
+const fleetColors = {
+  jeep:[1,0x226562,0xffaa38], truck:[4,0x566553,0xffb343], armoredcar:[4,0x3b5353,0xf6c176],
+  tank:[4,0x626344,0xffcc63], motorcycle:[1,0x973c2c,0xffcd87], snowmobile:[1,0xc74428,0xffd162],
+  rover:[5,0xe7ddc4,0xe26725], fighter:[2,0x284d69,0xed6037], bomber:[2,0x516155,0xf3b340],
+  earlyjet:[2,0xa6bbc4,0xb43124], jet:[2,0x364763,0x41c4d8], heli:[4,0x20585d,0xff9c29],
+  attackheli:[4,0x354e49,0xdd6934], speedboat:[3,0xeee6d8,0xe44b22], gunboat:[3,0x3e6373,0xffbd49],
+  landingcraft:[3,0x5d6e60,0xe19a3c], submarine:[3,0x24384a,0x55bac0], rocket:[5,0xe9e3cf,0xd74d28],
+  lander:[5,0xcbc6b6,0xf5a62a], biplane:[2,0xaf3024,0xffce6a], twinboom:[2,0x7a979c,0xf7be3e],
+  divebomber:[2,0x294960,0xd84b2d], transport:[2,0x44615a,0xeea337], heavytank:[4,0x434b4a,0xea622e],
+  mbt:[4,0x867353,0xffb043], artillery:[4,0x626644,0xffbd4c], halftrack:[4,0x546152,0xf3c477],
+  destroyer:[3,0x637b86,0xc34b2f], blimp:[4,0xb8986c,0x942f26], balloon:[4,0xb54328,0xffc953],
+  jetpack:[5,0x34445e,0x55dae3], suv:[1,0x293d52,0xf2a035], crawler:[5,0xdbd4c4,0xe0601e],
+  chariot:[4,0x8f4124,0xf2bf5f], barge:[3,0x814428,0xf3b850], sportscar:[1,0xc93c28,0xffcb61],
+  pickup:[1,0x27607c,0xe8c99d], interceptor:[1,0x162237,0x87aec9], firetruck:[4,0xcc3228,0xffd347],
+  gunship:[4,0x334856,0xf5ad37], stealth:[2,0x252e42,0x638bc1], hovercraft:[3,0xd76525,0x313d49],
+  hovertank:[4,0x303e54,0x47d9de], buggy:[1,0xe98222,0x284551], battleship:[3,0x485c6d,0xe57547],
+  cruiser:[3,0x526e81,0xeca13c], carrier:[3,0x465668,0xd89142], ptboat:[3,0x326661,0xf7af3e],
+  tanklander:[3,0x717764,0xffb456],
+};
+function fleetFinish(type, look, bb) {
+  const spec = fleetColors[type];
+  if (!spec) return;
+  const [style, base, accent] = spec;
+  const rgb = n => V3((n>>16)/255, ((n>>8)&255)/255, (n&255)/255);
+  if (type !== 'interceptor' && type !== 'firetruck') look.paintA.copy(rgb(base));
+  look.accent = rgb(accent);
+  const size = bb.mx.clone().sub(bb.mn);
+  look.livery = V4(style, 2/size.x, 2/size.z, 1/size.y);
+}
 class Vehicle {
   constructor(type, def, pos, yaw, opts = {}) {
     this.type = type; this.def = def; this.id = opts.id ? opts.id : ++VEH._id; if (opts.id) VEH._id = Math.max(VEH._id, opts.id); this.team = opts.team || 0;
@@ -129,13 +161,14 @@ class Vehicle {
     this.ai = null;
     this.sleep = 0; this.asleep = false; this.age = 0; this.lastGroundY = -1e9; this.flown = false; this.lastHitBy = null; this.onGround = false; this.submerged = 0;
     this.rpm = 0; this.load = 0; this.throttleState = 0; this.lamps = 0; this.gear = 1; this.ammo = {};
-    this.look = { light: V4(0, 0, 0, 1), paintA: V3(), paintB: V3(), paintC: V3(), wear: def.wear !== undefined ? def.wear : 0.45, dirt: def.dirt !== undefined ? def.dirt : 0.45, damage: 0, camo: def.camo || 0, trackL: 0, trackR: 0, seed: (this.id * 7.31) % 10, lamps: 0, hit: 0, exposed: 1, snow: 0 };
+    this.look = { rotation: this.quat, light: V4(0, 0, 0, 1), paintA: V3(), paintB: V3(), paintC: V3(), wear: def.wear !== undefined ? def.wear : 0.45, dirt: def.dirt !== undefined ? def.dirt : 0.45, damage: 0, camo: def.camo || 0, trackL: 0, trackR: 0, seed: (this.id * 7.31) % 10, lamps: 0, hit: 0, exposed: 1, snow: 0 };
     const pal = (opts.paint || def.paint || [[0.32, 0.34, 0.22], [0.24, 0.22, 0.15], [0.12, 0.12, 0.1]]);
     this.look.paintA.fromArray(pal[0]); this.look.paintB.fromArray(pal[1] || pal[0]); this.look.paintC.fromArray(pal[2] || pal[0]);
     this.phys = VPhys[def.phys];
     this.state = {};
     this._build();
     const bb = this.model.bbox;
+    if (!opts.paint) fleetFinish(type, this.look, bb);
     // centre of mass: given, or over the middle of the wheels (a long gun barrel must not drag it forward)
     let cx = 0, cz = (bb.mn.z + bb.mx.z) * 0.5;
     if (def.wheels && def.wheels.length && (def.phys === 'wheeled' || def.phys === 'tracked')) { cx = 0; cz = 0; for (const w of def.wheels) { cx += w.x; cz += w.z; } cx /= def.wheels.length; cz /= def.wheels.length; }
@@ -377,6 +410,7 @@ const VEH = {
     this._hud();
   },
   reset() {
+    Cabins.hide(); this._viewV = null;
     for (const v of this.list) v.dispose();
     this.list.length = 0; this.projectiles.length = 0; this.seated = null; this.blend = null;
     for (const p of this.projectiles) if (p.mesh) p.mesh.parent && p.mesh.parent.remove(p.mesh);
@@ -433,7 +467,7 @@ const VEH = {
     v.asleep = false; v.sleep = 0;
     this.aim.yaw = v.yaw; this.aim.pitch = v.def.phys === 'plane' ? 0 : -0.12;
     this.freeLook.yaw = 0; this.freeLook.pitch = 0; this.freeLook.t = 9;
-    this.camDist = null;
+    this.camDist = null; this._camYaw = undefined; this._roadSpeed = 0;
     Effects.setOutline(null); U.uBreak.value.w = 0; p.mining = null; p.flying = false;
     if (v.phys.onEnter) v.phys.onEnter(v, v.seats[i]);
     if (this.onEnter) this.onEnter(v, v.seats[i]);
@@ -484,10 +518,16 @@ const VEH = {
   // V cycles the outside chase view, the cockpit (the vehicle's own interior, no tinted glass) and the open view
   // (first person with the vehicle hidden, only the HUD and crosshair, as in Blockfront)
   cycleView() { this.camMode = this.camMode === 'chase' ? 'cockpit' : this.camMode === 'cockpit' ? 'open' : 'chase'; },
+  viewOffset(v,seat) {
+    if (v.type === 'suv' && !seat.turret) return (seat._offset ||= [0,-.055,0]);
+    return (!seat.index && Cabins.offsets[v.type]) || (seat._offset ||= [0,v.def.cockpitLift ?? .1,0]);
+  },
   _viewVisibility() {
     const s = this.seated, want = s ? this.camMode : 'chase', v = s ? s.v : null;
     if (this._viewV && (this._viewV !== v || this._viewMode !== want)) { const o = this._viewV; o.root.visible = true; o.groot.visible = true; this._viewV = null; }
-    if (v && want !== 'chase') { v.root.visible = want !== 'open'; v.groot.visible = false; this._viewV = v; this._viewMode = want; }
+    const interior = v && want === 'cockpit' && s.seat.eye && Cabins.fit(v,s.seat);
+    if (!interior) Cabins.hide();
+    if (v && want !== 'chase') { v.root.visible = want !== 'open' && !interior; v.groot.visible = false; this._viewV = v; this._viewMode = want; }
   },
   seatOf(p) { return this.seated ? this.seated.seat : null; },
   // called from Player.update: the rider's body rides along with the seat
@@ -557,7 +597,15 @@ const VEH = {
         // an aircraft in flight never freezes over terrain still streaming in: it flies on over the generated ground
         // (it used to hang in mid air, or fly into a ridge it could not see and crash when the chunks arrived)
         const flying = V_AIR[v.def.phys] && !v.onGround && !v.asleep && (v.flown || v.speed > 8);
-        if (!flying) { v._skip = 'chunk'; if (this.seated && this.seated.v === v) this._visual(v, dt, world, cam); continue; }
+        if (!flying) {
+          v._skip = 'chunk';
+          // Parked vehicles outside the voxel ring still appear in the distant scene.
+          // Update their detail level even though their suspension is asleep.
+          const d2 = v.pos.distanceToSquared(cam.position);
+          if (this.seated?.v === v || !v.lodFar || d2 < 70 * 70 || v.sroot.visible !== (d2 < 150 * 150))
+            this._visual(v, dt, world, cam);
+          continue;
+        }
         const gg = vGenGround(world, v.pos.x, v.pos.z) + 2;
         if (v.pos.y < gg) { v.pos.y = gg; if (v.vel.y < 0) v.vel.y = 0; }
       }
@@ -1066,14 +1114,19 @@ const VEH = {
   // ---------------------------------------------------------------- visuals: transforms, wheels, parts, LOD, light
   _visual(v, dt, world, cam) {
     const d2 = v.pos.distanceToSquared(cam.position);
-    v.lodFar = d2 > 75 * 75;
+    // Hysteresis keeps the model stable as the camera moves along the boundary.
+    v.lodFar = d2 > (v.lodFar ? 70 * 70 : 80 * 80);
+    if (this._viewV !== v) v.groot.visible = !v.lodFar;
     // far away: no shadow caster (the cascade barely shows it) and no small effects (see the phys visuals)
     const shadowOn = d2 < 150 * 150; if (v.sroot.visible !== shadowOn) v.sroot.visible = shadowOn;
     // BX perf: wheel shadows mostly fall inside the hull's own shadow; they are cast only within 30 m
     const wheelSh = d2 < 30 * 30; if (v.wheelIM) v.wheelIM[1].visible = wheelSh; if (v.roadIM) v.roadIM[1].visible = wheelSh;
     // past the far LOD distance (75 m) only the hull casts a shadow; turrets and other moving parts do not
     if (v.partShadows && v._partShWas !== v.lodFar) { v._partShWas = v.lodFar; for (const m of v.partShadows) m.visible = !v.lodFar; }
-    if (v.lodFar !== v._lodWas) { for (const m of v.meshes) m.geometry = v.lodFar ? m.userData.lod : m.userData.full; v._lodWas = v.lodFar; }
+    if (v.lodFar !== v._lodWas) {
+      for (const m of v.meshes) m.geometry = v.lodFar && m.userData.lod ? m.userData.lod : m.userData.full;
+      v._lodWas = v.lodFar;
+    }
     if (v.def.naval) vNavalLod(v, d2);   // small guns on big ships vanish far away (59f)
     if (v.phys.visual) v.phys.visual(v, dt, world);
     if (v.def.anim) v.def.anim(v, dt);
@@ -1090,7 +1143,7 @@ const VEH = {
       v.look.lamps = v.lamps;
     }
     // BX perf: dial needles are only drawn up close (they sit inside cockpits)
-    const near = d2 < 14 * 14;
+    const near = d2 < 14 * 14 || this.seated?.v === v;
     if (v.needles.length && v._needlesOn !== near) { v._needlesOn = near; for (const n of v.needles) n.m.visible = near; }
     if (v.needles.length && near) {
       const g = window.__ashlar.Game;
@@ -1148,9 +1201,14 @@ const VEH = {
         this._camYaw = this._camYaw === undefined ? heading : this._camYaw + wrapA(heading - this._camYaw) * (1 - Math.exp(-dt * 3.5));
         yaw = this._camYaw + this.freeLook.yaw; pitch = -0.2 + this.freeLook.pitch + (camDef.pitch || 0);
       }
+      const driving = !aimView && (def.phys === 'wheeled' || def.phys === 'tracked');
+      if (driving) {
+        this._roadSpeed = lerp(this._roadSpeed || 0, smooth01(clamp(v.speed / 28, 0, 1)), 1 - Math.exp(-dt * 4));
+        pitch += .045 * this._roadSpeed;
+      }
       if (yaw !== undefined) {
         const d = vDir(yaw, pitch, _v4);
-        tPos.copy(pivot).addScaledVector(d, -dist).addScaledVector(VUP, height * 0.35);
+        tPos.copy(pivot).addScaledVector(d, -dist * (driving ? 1 + .09 * this._roadSpeed : 1)).addScaledVector(VUP, height * .35);
         _m4.lookAt(tPos, pivot.clone().addScaledVector(d, 30).addScaledVector(VUP, height * 0.2), VUP);
         tQuat.setFromRotationMatrix(_m4);
       }
@@ -1164,13 +1222,13 @@ const VEH = {
       if (wl !== null && tPos.y < wl + 0.4 && def.phys !== 'boat') tPos.y = wl + 0.4;
       // smooth follow (stiffer for fast aircraft so they do not drift out of frame)
       const stiff = def.phys === 'plane' || def.phys === 'rocket' ? 14 : 9;
-      if (!this._camPos || b) this._camPos = tPos.clone(); else this._camPos.lerp(tPos, 1 - Math.exp(-dt * stiff));
+      if (!this._camPos || b || hit) this._camPos = (this._camPos || V3()).copy(tPos); else this._camPos.lerp(tPos, 1 - Math.exp(-dt * stiff));
       tPos.copy(this._camPos);
-      fov += Math.min(10, v.speed * 0.08);
+      fov += driving ? this._roadSpeed * 5 : Math.min(10, v.speed * 0.08);
     } else {
       // cockpit or driver's eye
       // the eye sits a little higher than the seat's nominal eye so the view clears the dashboard and the nose
-      v.toWorld(_v1.fromArray(seat.eye).add(_v2.set(0, def.cockpitLift !== undefined ? def.cockpitLift : 0.1, 0)), tPos);
+      v.toWorld(_v1.fromArray(seat.eye).add(_v2.fromArray(this.viewOffset(v,seat))), tPos);
       if (seat.turret && seat.turret.camOnGun) { const n = v.nodes[seat.turret.pitch || seat.turret.yaw]; n.g.updateMatrixWorld(true); tPos.fromArray(seat.turret.camOnGun).applyMatrix4(n.g.matrixWorld); }
       if (aimView && def.phys !== 'plane') { _e.set(this.aim.pitch, this.aim.yaw, 0, 'YXZ'); tQuat.setFromEuler(_e); }
       else {
@@ -1180,7 +1238,7 @@ const VEH = {
         _e.set(lp, ly, 0, 'YXZ'); tQuat.copy(v.quat).multiply(_q.setFromEuler(_e));
       }
       // a wide view out: cockpits use at least 85 degrees
-      fov = camDef.cockpitFov || Math.max(fov, 85);
+      fov = camDef.cockpitFov || Math.max(fov, def.phys === 'plane' ? 91 : 87);
       this._camPos = null;
     }
     // shake from guns, crashes, rough ground and the engine
@@ -1240,7 +1298,7 @@ const VEH = {
       T(N['.vh-spd'], Math.round(spd));
       S(N['.vh-altw'], 'display', air || v.def.phys === 'boat' ? '' : 'none');
       const g = window.__ashlar.Game;
-      const ground = v.def.phys === 'boat' ? (v.def.hull && v.def.hull.sub ? -(v.depth || 0) : 0) : v.pos.y - (g.world.surfaceY(Math.floor(v.pos.x), Math.floor(v.pos.z)) + 1);
+      const ground = !air && v.def.phys !== 'boat' ? 0 : v.def.phys === 'boat' ? (v.def.hull && v.def.hull.sub ? -(v.depth || 0) : 0) : v.pos.y - (g.world.surfaceY(Math.floor(v.pos.x), Math.floor(v.pos.z)) + 1);
       T(N['.vh-alt'], Math.round(v.def.phys === 'rocket' ? v.pos.y : ground));
       const hd = ((-v.yaw * 180 / Math.PI) % 360 + 360) % 360;
       T(N['.vh-hdg'], String(Math.round(hd) % 360).padStart(3, '0')); T(N['.vh-hdgl'], 'heading ' + ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(hd / 45) % 8]);

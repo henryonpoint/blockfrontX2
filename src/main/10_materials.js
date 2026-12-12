@@ -26,7 +26,7 @@ const Materials = {
       t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true;
       return t;
     };
-    if (U.uAlbedoArr.value) { U.uAlbedoArr.value.dispose(); U.uNormalArr.value.dispose(); U.uExtraArr.value.dispose(); }
+    for (const u of [U.uAlbedoArr, U.uNormalArr, U.uExtraArr, U.uWaterNormals, U.uNoiseTex]) u.value?.dispose();
     U.uAlbedoArr.value = makeArr(albedo, true);
     U.uNormalArr.value = makeArr(normal, false);
     U.uExtraArr.value = makeArr(extra, false);
@@ -57,6 +57,7 @@ const Materials = {
     }
     const t = new THREE.DataTexture(d, n, rows, THREE.RGBAFormat, THREE.FloatType);
     t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
+    U.uLayerParams.value?.dispose();
     U.uLayerParams.value = t;
   },
 };

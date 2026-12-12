@@ -11,7 +11,7 @@
     Shows the areas with names, the player, online players, battle points. In creative or when cheats are allowed,
     click an area name to travel there (Areas.travel), or double click the map to teleport (Cheats.teleport).
 */
-const MAP_PREFS_KEY = 'bx.minimap';
+const MAP_PREFS_KEY = 'bfx2.minimap';
 const MapPrefs = { on: true, rotate: true };
 try { Object.assign(MapPrefs, JSON.parse(localStorage.getItem(MAP_PREFS_KEY) || '{}')); } catch (e) { /* storage unavailable */ }
 function saveMapPrefs() { try { localStorage.setItem(MAP_PREFS_KEY, JSON.stringify(MapPrefs)); } catch (e) { /* ignore */ } }
@@ -310,6 +310,20 @@ const WorldMap = {
       }
       this.labels.push({ d, x: a.x, z: a.z });
     }
+    const bay = !Areas.isMoon && Areas.def('fareast');
+    if (bay) {
+      const { x,z,y,yaw } = Game.world.gen.fxLookout();
+      const d = el(can ? 'button' : 'div',can ? 'btn' : null,this.travel,'Lantern Peak');
+      d.style.cssText = 'position:absolute;transform:translate(-50%,-50%);white-space:nowrap;color:#ffe1a3;text-shadow:0 1px 4px #000;pointer-events:auto;font-size:13px;padding:6px 10px;';
+      if (can) d.addEventListener('click', e => {
+        e.stopPropagation(); this.close();
+        if (Cheats.teleport(x,z,y)) {
+          Game.player.yaw = yaw;
+          Game.player.pitch = -.24;
+        }
+      });
+      this.labels.push({d,x,z,landmark:true});
+    }
     if (!Areas.isMoon && can) {
       const d = el('button', 'btn', this.travel, 'Travel to the Moon'); d.style.cssText = `position:absolute;right:16px;bottom:16px;font-family:${MAP_FONT};font-size:14px;padding:9px 16px;pointer-events:auto;`;
       d.addEventListener('click', () => { this.close(); Areas.travel('moon'); });
@@ -386,7 +400,7 @@ const WorldMap = {
       ctx.fillStyle = '#f3dfb0'; ctx.fill(); ctx.strokeStyle = '#0b0f13'; ctx.lineWidth = 2 * dpr; ctx.stroke(); ctx.restore();
     }
     // area labels follow the map
-    for (const L of this.labels) { L.d.style.left = (sx(L.x) / dpr) + 'px'; L.d.style.top = (sy(L.z) / dpr) + 'px'; L.d.style.display = this.zoom > 0.6 ? 'none' : 'block'; }
+    for (const L of this.labels) { L.d.style.left = (sx(L.x) / dpr) + 'px'; L.d.style.top = (sy(L.z) / dpr) + 'px'; L.d.style.display = (L.landmark ? this.zoom < .36 : this.zoom > .6) ? 'none' : 'block'; }
     // scale bar
     const m = [10, 25, 50, 100, 250, 500, 1000, 2500].find((v) => v * this.zoom > 70) || 2500;
     ctx.fillStyle = '#e8e4d8'; ctx.fillRect(18 * dpr, cv.height - 26 * dpr, m * z, 3 * dpr);

@@ -41,38 +41,78 @@ Object.assign(VEH, {
   },
 });
 
+// A rigid fender follows the tire arc across its full width, with a narrower lip at each end.
+function vWheelFlare(vb, x, y, z, radius, width, o) {
+  const side = Math.sign(x);
+  const rings = [];
+  for (let i = 0; i <= 8; i++) {
+    const a = Math.PI * (0.08 + 0.84 * i / 8);
+    const outer = x + side * width * (0.6 + 0.4 * Math.sin(a));
+    const point = (px, r) => [px, y + Math.sin(a) * r, z - Math.cos(a) * r];
+    rings.push([point(x, radius + 0.075), point(outer, radius + 0.055), point(outer, radius), point(x, radius)]);
+  }
+  vb.rings(rings, o);
+}
+
+// A glazed upper cab, with structure at the sill, roof and pillars.
+function vGlazedCab(vb, sill, roof, P, frame, tint) {
+  const [w0, y0, z0, z1] = sill, [w1, y1, z2, z3] = roof;
+  const front = [[-w0, y0, z0], [w0, y0, z0], [w1, y1, z2], [-w1, y1, z2]];
+  const rear = [[w0, y0, z1], [-w0, y0, z1], [-w1, y1, z3], [w1, y1, z3]];
+  vb.glassQuad(front, tint, 0.23);
+  vb.glassQuad(rear, tint, 0.23);
+  vb.bbox([0, y1 + 0.035, (z2 + z3) / 2], [w1 + 0.028, 0.055, (z3 - z2) / 2 + 0.038], 0.04, P);
+  for (const s of [-1, 1]) {
+    const lo = [s * w0, y0, z0], hi = [s * w1, y1, z2];
+    const tailLo = [s * w0, y0, z1], tailHi = [s * w1, y1, z3];
+    const midLo = [s * w0, y0, lerp(z0, z1, 0.54)], midHi = [s * w1, y1, lerp(z2, z3, 0.54)];
+    vb.glassQuad([lo, midLo, midHi, hi], tint, 0.23);
+    vb.glassQuad([midLo, tailLo, tailHi, midHi], tint, 0.23);
+    vb.tube([hi, lo, tailLo, tailHi], 0.034, 5, frame);
+    vb.tube([midLo, midHi], 0.043, 5, frame);
+  }
+}
+
 // ---------------------------------------------------------------- modern utility vehicle
 VModels.suv = () => {
   const vb = new VB(), P = { kind: VK.paint, py: 1.4 };
   const H = 0.58;
-  vb.bbox([0, H + 0.42, 0.1], [0.92, 0.38, 2.15], 0.12, P);                                  // body
-  vb.bbox([0, H + 0.36, -1.75], [0.88, 0.3, 0.55], 0.14, P);                                  // nose
-  // cabin with raked glass all round and a flat roof
-  const cab = (z, w, y) => [[-w, H + 0.78, z], [w, H + 0.78, z], [w * 0.9, y, z], [-w * 0.9, y, z]];
-  vb.rings([cab(-0.95, 0.9, H + 0.8), cab(-0.35, 0.88, H + 1.42), cab(1.8, 0.88, H + 1.45), cab(2.2, 0.86, H + 0.85)], P);
-  vb.glassQuad([[-0.8, H + 0.84, -0.92], [0.8, H + 0.84, -0.92], [0.76, H + 1.38, -0.38], [-0.76, H + 1.38, -0.38]], [0.55, 0.6, 0.62], 0.25);
+  const clad = { kind: VK.plain, color: [0.075, 0.082, 0.09], rough: 0.66 };
+  const satin = { kind: VK.steel, color: [0.38, 0.4, 0.41], rough: 0.3 };
+  vb.rings([
+    sect(-2.34, 0.78, 0.24, 0.24, H + 0.37, 12, 3.5),
+    sect(-2.02, 0.91, 0.35, 0.33, H + 0.41, 12, 4.2),
+    sect(-0.92, 0.96, 0.39, 0.38, H + 0.42, 12, 4.2),
+    sect(1.78, 0.95, 0.39, 0.38, H + 0.42, 12, 4.2),
+    sect(2.26, 0.86, 0.38, 0.32, H + 0.42, 12, 3.6),
+  ], P);
+  vGlazedCab(vb, [0.86, H + 0.79, -0.93, 2.24], [0.78, H + 1.46, -0.36, 1.91], P, clad, [0.5, 0.57, 0.62]);
   for (const s of [-1, 1]) {
-    vb.glassQuad([[s * 0.9, H + 0.85, -0.85], [s * 0.9, H + 0.85, 0.65], [s * 0.88, H + 1.36, 0.65], [s * 0.88, H + 1.36, -0.32]], [0.5, 0.55, 0.58], 0.25);
-    vb.glassQuad([[s * 0.9, H + 0.85, 0.75], [s * 0.9, H + 0.85, 1.85], [s * 0.88, H + 1.38, 1.8], [s * 0.88, H + 1.38, 0.75]], [0.5, 0.55, 0.58], 0.25);
-    vb.box([s * 0.93, H + 0.6, -0.1], [0.02, 0.012, 0.9], { color: [0.08, 0.08, 0.08], detail: true });     // door seam line
-    vb.box([s * 0.94, H + 0.6, 0.9], [0.02, 0.06, 0.08], { kind: VK.steel, color: [0.2, 0.2, 0.2], detail: true });
-    vb.bbox([s * 0.95, H + 0.15, -1.45], [0.12, 0.2, 0.5], 0.06, { color: [0.07, 0.07, 0.07], rough: 0.8 });   // wheel arch flares
-    vb.bbox([s * 0.95, H + 0.15, 1.35], [0.12, 0.2, 0.5], 0.06, { color: [0.07, 0.07, 0.07], rough: 0.8 });
-    vb.lathe([[0.09, 0], [0.1, 0.02], [0.001, 0.03]], 12, { kind: VK.lamp, color: [1, 0.95, 0.88], emissive: 12 }, [s * 0.6, H + 0.48, -2.31], [0, Math.PI, 0]);
-    vb.box([s * 0.65, H + 0.55, 2.26], [0.14, 0.08, 0.02], { kind: VK.lamp, color: [1, 0.1, 0.05], emissive: 3 });
+    for (const z of [0.25, 1.08]) vb.box([s * 0.945, H + 0.62, z], [0.018, 0.018, 0.105], { ...satin, detail: true });
+    for (const z of [-1.45, 1.35]) vWheelFlare(vb, s * 0.89, 0.42, z, 0.52, 0.18, clad);
+    vb.bbox([s * 0.91, H + 0.13, -0.05], [0.09, 0.065, 0.83], 0.045, clad);
+    vb.box([s * 0.97, H + 0.18, -0.05], [0.025, 0.012, 0.74], { ...satin, detail: true });
+    vb.bbox([s * 0.615, H + 0.48, -2.34], [0.18, 0.1, 0.035], 0.02, clad);
+    vb.box([s * 0.615, H + 0.52, -2.38], [0.15, 0.022, 0.012], { kind: VK.lamp, color: [1, 0.95, 0.88], emissive: 8 });
+    vb.box([s * 0.67, H + 0.45, -2.38], [0.078, 0.028, 0.012], { kind: VK.lamp, color: [0.9, 0.95, 1], emissive: 10, detail: true });
+    vb.bbox([s * 0.68, H + 0.54, 2.26], [0.15, 0.135, 0.035], 0.022, clad);
+    vb.box([s * 0.74, H + 0.54, 2.303], [0.028, 0.105, 0.014], { kind: VK.lamp, color: [1, 0.1, 0.05], emissive: 3 });
     vb.box([s * 0.98, H + 1.0, -0.8], [0.08, 0.06, 0.1], { color: [0.08, 0.08, 0.08] });                  // mirrors
   }
   vb.box([0, H + 0.36, -2.31], [0.62, 0.14, 0.02], { color: [0.05, 0.05, 0.05], rough: 0.6 });            // grille
   for (let i = -4; i <= 4; i++) vb.box([i * 0.13, H + 0.36, -2.33], [0.02, 0.11, 0.01], { kind: VK.steel, color: [0.4, 0.4, 0.4], detail: true });
-  vb.box([0, H + 0.08, -2.3], [0.88, 0.1, 0.06], { color: [0.08, 0.08, 0.08], rough: 0.7 });              // bumpers
-  vb.box([0, H + 0.12, 2.3], [0.88, 0.12, 0.06], { color: [0.08, 0.08, 0.08], rough: 0.7 });
-  for (const s of [-1, 1]) vb.tube([[s * 0.7, H + 1.5, -0.2], [s * 0.7, H + 1.5, 1.7]], 0.025, 6, { kind: VK.steel, color: [0.15, 0.15, 0.15] });   // roof rails
-  vb.decal([0.935, H + 0.45, 0.3], [1, 0, 0], [0, 1, 0], [0.55, 0.55], 1); vb.decal([-0.935, H + 0.45, 0.3], [-1, 0, 0], [0, 1, 0], [0.55, 0.55], 1);
+  vb.bbox([0, H + 0.10, -2.3], [0.89, 0.13, 0.14], 0.07, clad);
+  vb.bbox([0, H + 0.12, 2.28], [0.89, 0.13, 0.13], 0.07, clad);
+  vb.bbox([0, H + 0.09, -2.42], [0.43, 0.065, 0.06], 0.033, satin);
+  for (const s of [-1, 1]) {
+    vb.tube([[s * 0.68, H + 1.52, -0.25], [s * 0.68, H + 1.61, 0.02], [s * 0.68, H + 1.61, 1.57], [s * 0.68, H + 1.52, 1.82]], 0.034, 5, clad);
+    vb.decal([s * 0.963, H + 0.45, 0.3], [s, 0, 0], [0, 1, 0], [0.55, 0.55], 1);
+  }
   vb.box([0, H + 0.95, 0.0], [0.85, 0.03, 1.6], { kind: VK.interior });
   for (const s of [-1, 1]) for (const z of [-0.3, 0.9]) vb.bbox([s * 0.42, H + 0.95, z], [0.3, 0.06, 0.28], 0.04, { layer: LAYER.leather, color: [0.18, 0.17, 0.16], kind: VK.plain });
-  vb.lathe([[0.17, 0], [0.18, 0.03]], 14, { color: [0.1, 0.1, 0.1] }, [-0.42, H + 1.1, -0.65], [0.5, 0, 0]);     // steering wheel
-  vb.box([0, H + 1.1, -0.8], [0.7, 0.08, 0.12], { kind: VK.interior });
-  vb.gauge([-0.42, H + 1.12, -0.7], [0, 0.3, 1], [0, 1, 0], 0.05, 0, 'speed', 160); vb.gauge([-0.28, H + 1.12, -0.7], [0, 0.3, 1], [0, 1, 0], 0.04, 3, 'rpm', 1);
+  vb.lathe([[0.17, 0], [0.18, 0.03]], 14, { color: [0.1, 0.1, 0.1] }, [-0.42, H + 1.03, -0.65], [0.5, 0, 0]);     // steering wheel
+  vb.box([0, H + 1.03, -0.8], [0.7, 0.08, 0.12], { kind: VK.interior });
+  vb.gauge([-0.42, H + 1.05, -0.666], [0, 0.3, 1], [0, 1, 0], 0.05, 0, 'speed', 160); vb.gauge([-0.28, H + 1.05, -0.666], [0, 0.3, 1], [0, 1, 0], 0.04, 3, 'rpm', 1);
   const gun = new VB(); mgModel(gun, 0.9);
   const wheels = [];
   for (const [x, z, steer] of [[-0.88, -1.45, 1], [0.88, -1.45, 1], [-0.88, 1.35, 0], [0.88, 1.35, 0]]) wheels.push({ x, y: 0.42, z, r: 0.42, w: 0.28, steer, drive: 1 });
@@ -82,16 +122,26 @@ VModels.suv = () => {
 // ---------------------------------------------------------------- lunar crawler: a pressurised six-wheel cabin
 VModels.crawler = () => {
   const vb = new VB(), W = { kind: VK.paint, py: 0.9, color: [0.92, 0.92, 0.9] }, alu = { kind: VK.steel, color: [0.72, 0.72, 0.7] }, gold = { kind: VK.plain, color: [0.86, 0.62, 0.22], metal: 1, rough: 0.28 };
+  const graphite = { kind: VK.plain, color: [0.12, 0.135, 0.15], rough: 0.58 };
   // the cabin: a rounded pressure hull with a big forward dome
   vb.rings([sect(-2.2, 1.0, 0.8, 0.4, 1.7, 16, 2.6), sect(-1.6, 1.25, 1.0, 0.5, 1.75, 16, 3.0), sect(1.6, 1.25, 1.0, 0.5, 1.75, 16, 3.0), sect(2.3, 1.1, 0.85, 0.45, 1.75, 16, 2.8)], W);
   const dome = []; for (let i = 0; i <= 4; i++) { const t = i / 4, z = lerp(-2.25, -2.9, Math.sin(t * Math.PI / 2)), r = Math.cos(t * Math.PI / 2 * 0.95); const ring = []; for (let k = 0; k <= 10; k++) { const a = -0.25 + (k / 10) * (Math.PI + 0.5); ring.push([Math.cos(a) * 0.95 * r, 1.75 + Math.sin(a) * 0.75 * r, z]); } dome.push(ring); }
   vb.glassRings(dome, [0.55, 0.62, 0.7], 0.25, [false, false], true);
   for (const s of [-1, 1]) {
-    for (let i = 0; i < 3; i++) vb.box([s * 1.24, 2.0, -0.9 + i * 0.9], [0.02, 0.2, 0.25], { kind: VK.darkglass, detail: true });
+    for (const z of [-0.9, 0, 0.9]) {
+      vb.bbox([s * 1.235, 2.0, z], [0.066, 0.232, 0.28], 0.045, graphite);
+      vb.box([s * 1.305, 2.0, z], [0.012, 0.157, 0.222], { kind: VK.darkglass });
+      vWheelFlare(vb, s * 1.26, 0.55, z * (1.7 / 0.9), 0.66, 0.39, W);
+    }
     vb.box([s * 1.3, 1.25, 0], [0.08, 0.1, 2.0], gold);                                  // insulated fuel tanks along the sides
     vb.decal([s * 1.26, 1.6, 1.3], [s, 0, 0], [0, 1, 0], [0.6, 0.6], 1);
-    vb.lathe([[0.1, 0], [0.11, 0.02], [0.001, 0.03]], 12, { kind: VK.lamp, color: [0.9, 0.95, 1], emissive: 14 }, [s * 0.75, 1.45, -2.25], [0, Math.PI, 0]);
+    vb.bbox([s * 0.77, 1.36, -2.26], [0.20, 0.14, 0.105], 0.047, graphite);
+    vb.box([s * 0.77, 1.39, -2.369], [0.158, 0.031, 0.016], { kind: VK.lamp, color: [0.9, 0.95, 1], emissive: 10 });
+    vb.box([s * 0.81, 1.31, -2.369], [0.072, 0.018, 0.016], { kind: VK.lamp, color: [0.9, 0.95, 1], emissive: 5, detail: true });
+    vb.tube([[s * 0.74, 2.635, -1.1], [s * 0.84, 2.76, -0.86], [s * 0.91, 2.74, 1.37], [s * 0.83, 2.61, 1.62]], 0.031, 5, graphite);
+    vb.box([s * 0.87, 1.7, 2.34], [0.105, 0.04, 0.034], { kind: VK.lamp, color: [1, 0.25, 0.12], emissive: 3 });
   }
+  vb.bbox([0, 1.24, 2.27], [0.82, 0.10, 0.19], 0.058, graphite);
   vb.lathe([[0.55, 0], [0.55, 0.12]], 18, alu, [0, 1.75, 2.32], [0, 0, 0]);               // rear airlock ring
   vb.box([0, 1.75, 2.42], [0.42, 0.42, 0.02], { kind: VK.paint, py: -1, color: [0.75, 0.75, 0.72] });
   vb.box([0, 2.78, 0.6], [0.9, 0.02, 1.1], { kind: VK.plain, color: [0.08, 0.1, 0.2], metal: 0.4, rough: 0.2 });   // solar panel on the roof

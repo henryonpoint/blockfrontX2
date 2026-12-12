@@ -25,6 +25,31 @@
 const NS = { PST: 20, SNAP: 21, EDIT: 22, EDITFIX: 23, NEED: 24, STATE: 25, READY: 26, VSPAWN: 27, VDEL: 28, SEAT: 29, SEATS: 30, DRIVE: 31, FX: 32, HIT: 33, DMG: 34, KILL: 35, CMD: 36, CFG: 37, ENV: 38, HASH: 39, TP: 40, START: 41, VDEAD: 42, VHIT: 43, DEATH: 44, SOLD: 45, BATTLE: 46, SHIT: 47 };
 const NS_WEATHER = ['clear', 'cloudy', 'rain', 'storm'];
 
+// Cosmetic only. The low byte names the equipped model, zero means empty
+// hands. The high byte carries the active animation and its phase. The table
+// is built lazily, after all of the era packs have registered.
+const AvatarKit = {
+  init() {
+    if (this.ids) return;
+    this.keys = ['', ...Object.keys(WEAPONS).sort()];
+    this.ids = new Map(this.keys.map((key,id) => [key,id]));
+  },
+  current() {
+    this.init();
+    const d = Weapons.held(), st = Weapons.st;
+    if (!d) return 0;
+    const id = this.ids.get(d.key);
+    if (!id || id > 255) return 0;
+    let action = 0;
+    if (st.reloadT >= 0 && d.reload) action = 64 + Math.round(63 * clamp(st.reloadT / d.reload, 0, 1));
+    else if (st.swingT >= 0) action = 128 + Math.round(63 * clamp(st.swingT * d.rpm / 60, 0, 1));
+    else if (d.kind === 'bow') action = 192 + Math.round(63 * clamp(st.draw, 0, 1));
+    else action = Math.round(63 * clamp(st.fireAnim, 0, 1));
+    return id | (action << 8);
+  },
+  key(code) { this.init(); return this.keys[code & 255] || ''; },
+};
+
 const NetSync = {
   NS, active: false, isHost: false, inMatch: false, nid: 0, cheatsAllowed: true, info: null, tick: 0, hideRemote: false, suppressPhysics: false,
   hseq: 0, lastHSeq: 0, pendingAcks: 0, outEdits: [], outLocal: [], cl: new Map(), live: new Set(), vmap: new Map(), nextVid: 1,
@@ -176,7 +201,7 @@ const NetSync = {
     w.u8(NS.PST); w.u8(fl); w.f32(p.pos.x); w.f32(p.pos.y); w.f32(p.pos.z);
     w.u16(((p.yaw % 6.2831853) + 6.2831853) % 6.2831853 / 6.2831853 * 65535); w.u8(Math.round(clamp(p.pitch / 1.56, -1, 1) * 127) + 128);
     w.u8(clamp(Math.round(p.vel.x * 4), -127, 127) + 128); w.u8(clamp(Math.round(p.vel.y * 4), -127, 127) + 128); w.u8(clamp(Math.round(p.vel.z * 4), -127, 127) + 128);
-    w.u8(clamp(Math.round(p.health * 10), 0, 255));
+    w.u8(clamp(Math.round(p.health * 10), 0, 255)).u16(AvatarKit.current());
     NET.send(w.b[0], w.b.subarray(1, w.n), { to: 'host', reliable: false });
     this.stats.pstTx++;
     if (this.outLocal.length) this.flushLocalEdits();
@@ -237,29 +262,33 @@ const NetSync = {
       const peer = NET.peers.get(peerId); if (!peer) continue;
       const cs = this.cl.get(peerId); if (!cs) continue;
       const w = this.W; w.n = 0; w.u8(NS.SNAP); w.u16(nowT);
-      const keyframe = (nowT + cs.phase) % 30 === 0;
+      // Snapshot ticks are even. Odd phases used to miss every keyframe.
+      const keyframe = (nowT + (cs.phase & ~1)) % 30 === 0;
+      const kits = this._kits || (this._kits = new Uint16Array(256));
       const cnt = w.n; w.u8(0); let n = 0;
       // players: me (the host) and every remote except the receiver
       const q = this._q || (this._q = new Int32Array(12));
-      const add = (nid, fl, x, y, z, yaw, pitch, vx, vy, vz, hp) => {
+      const add = (nid, fl, x, y, z, yaw, pitch, vx, vy, vz, hp, kit) => {
+        q[10] = kit || 0;
         q[0] = fl; q[1] = Math.round(x * 16); q[2] = Math.round(y * 16); q[3] = Math.round(z * 16); q[4] = Math.round(((yaw % 6.2831853) + 6.2831853) % 6.2831853 / 6.2831853 * 65535); q[5] = Math.round(clamp(pitch / 1.56, -1, 1) * 127);
         q[6] = clamp(Math.round(vx * 4), -127, 127); q[7] = clamp(Math.round(vy * 4), -127, 127); q[8] = clamp(Math.round(vz * 4), -127, 127); q[9] = clamp(Math.round(hp * 10), 0, 255);
         let last = cs.last.get(nid);
         if (!last) cs.last.set(nid, last = new Int32Array(12));
-        let same = !keyframe; if (same) for (let i = 0; i < 10; i++) if (last[i] !== q[i]) { same = false; break; }
+        let same = !keyframe; if (same) for (let i = 0; i < 11; i++) if (last[i] !== q[i]) { same = false; break; }
         if (same) return;
-        if (w.n > 1150) return;
+        if (w.n + n * 2 > 1150) return;
+        kits[n] = q[10];
         last.set(q);
         w.uv(nid).u8(fl).u8(q[9]).sv(q[1]).sv(q[2]).sv(q[3]).u16(q[4]).u8(q[5] + 128).u8(q[6] + 128).u8(q[7] + 128).u8(q[8] + 128); n++;
       };
       if (peer.netId !== this.nid) {
         const fl = (p.onGround ? 1 : 0) | (p.crouching ? 2 : 0) | (p.sprinting ? 4 : 0) | (p.flying ? 8 : 0) | (p.dead ? 16 : 0) | (p.mouse.right ? 32 : 0) | (p.mouse.left ? 64 : 0) | (p.inWater ? 128 : 0);
-        add(this.nid, fl, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch, p.vel.x, p.vel.y, p.vel.z, p.health);
+        add(this.nid, fl, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch, p.vel.x, p.vel.y, p.vel.z, p.health, AvatarKit.current());
       }
       for (const r of Remotes.map.values()) {
         if (r.nid === peer.netId || !r.seen || !r.st) continue;
         const s = r.st;
-        add(r.nid, s.fl, s.x, s.y, s.z, s.yaw, s.pitch, s.vx, s.vy, s.vz, s.hp);
+        add(r.nid, s.fl, s.x, s.y, s.z, s.yaw, s.pitch, s.vx, s.vy, s.vz, s.hp, s.kit);
       }
       w.b[cnt] = n;
       // vehicles
@@ -267,7 +296,7 @@ const NetSync = {
       const vc = w.n; w.u8(0); let vn = 0;
       const pp = peer.netId === this.nid ? p.pos : (Remotes.get(peer.netId) ? Remotes.get(peer.netId).pos : p.pos);
       for (const v of VEH.list) {
-        if (!v.nid || w.n > 1170) continue;
+        if (!v.nid || w.n + n * 2 > 1170) continue;
         const far = Math.abs(v.pos.x - pp.x) + Math.abs(v.pos.z - pp.z) > 420;
         if (far && (nowT + v.nid) % 4 !== 0 && !keyframe) continue;
         const qt = v.quat, sg = qt.w < 0 ? -1 : 1;
@@ -287,6 +316,8 @@ const NetSync = {
         w.uv(v.nid).sv(vq[0]).sv(vq[1]).sv(vq[2]).u16(vq[3] + 32768).u16(vq[4] + 32768).u16(vq[5] + 32768).u16(vq[6] + 32768).sv(vq[7]).sv(vq[8]).sv(vq[9]).u8(vq[10] + 100).u8(vq[11] + 100).u8(vq[12] + 100).u8(vq[13]).u8(vq[14]).u16(vq[15] + 32768).u16(vq[16] + 32768).u8(vq[17]); vn++;
       }
       w.b[vc] = vn;
+      // Append in player order, leaving both older record layouts intact.
+      for (let i = 0; i < n; i++) w.u16(kits[i]);
       const bytes = w.n; this.stats.snapTx += bytes; this.stats.snapN++; this.stats.snapMax = Math.max(this.stats.snapMax, bytes);
       NET.send(w.b[0], w.b.slice(1, w.n), { to: peerId, reliable: false });
     }
@@ -311,21 +342,24 @@ const NetSync = {
         return;
       }
     }
+    st.kit = r.left() >= 2 ? r.u16() : 0;
     st.valid = true;
     st.fl = fl; st.x = x; st.y = y; st.z = z; st.yaw = yaw; st.pitch = pitch; st.vx = vx; st.vy = vy; st.vz = vz; st.hp = hp; st.t = now;
-    rp.push(now / 1000, x, y, z, yaw, pitch, vx, vy, vz, fl, hp);
+    rp.push(now / 1000, x, y, z, yaw, pitch, vx, vy, vz, fl, hp, st.kit);
   },
   onSNAP(from, r) {
     if (this.isHost || !this.inMatch) return;
     r.u16();
     const now = performance.now() / 1000;
-    const np = r.u8();
+    const np = r.u8(), receivers = this._receivers || (this._receivers = []);
+    receivers.length = 0;
     for (let i = 0; i < np; i++) {
       const nid = r.uv(), fl = r.u8(), hp = r.u8() / 10, x = r.sv() / 16, y = r.sv() / 16, z = r.sv() / 16, yaw = r.u16() / 65535 * 6.2831853, pitch = (r.u8() - 128) / 127 * 1.56;
       const vx = (r.u8() - 128) / 4, vy = (r.u8() - 128) / 4, vz = (r.u8() - 128) / 4;
       if (nid === this.nid) continue;
       let rp = Remotes.get(nid);
       if (!rp) { const peer = this.peerByNid(nid); if (!peer) continue; rp = this.ensureRemote(peer); }
+      receivers[i] = rp;
       rp.push(now, x, y, z, yaw, pitch, vx, vy, vz, fl, hp);
     }
     const nv = r.u8();
@@ -349,6 +383,11 @@ const NetSync = {
       VEH.applySnapshot(v, vd);
       v.onGround = !!(fl & 2); v.lamps = fl & 4 ? 1 : 0;
     }
+    if (r.left() === np * 2) for (let i = 0; i < np; i++) {
+      const kit = r.u16();
+      if (receivers[i]) receivers[i].setLatestKit(kit);
+    }
+    receivers.length = 0;
   },
   // ---------------------------------------------------------------- voxel edits
   localEdit(e) {

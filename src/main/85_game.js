@@ -1,5 +1,5 @@
 // ================================================================ game state, environment, saving and input
-const SAVE_KEY = 'ashlar.save.v1';
+const SAVE_KEY = 'bfx2.save.v1';
 const TITLE_VIEW = { seed: 4242, pos: [-200, 117, 250], yaw: 0.6, pitch: -0.19, time: 7.45 };
 const WEATHER = {
   clear: { cover: 0.4, rain: 0, storm: 0, wind: 0.5, next: [['clear', 0.35], ['cloudy', 0.65]], dur: [150, 340] },
@@ -131,7 +131,7 @@ const Game = {
   },
   begin() { UI.clearLayer(); UI.screen = null; UI.setHUD(true); this.state = 'playing'; Pipeline.dirtyHistory = true; this.captureMouse(); UI.lastBiome = -1; },
   resume() { UI.clearLayer(); UI.screen = null; this.state = 'playing'; this.captureMouse(); },
-  pause() { if (this.state !== 'playing') return; this.state = 'paused'; this.player.keys.clear(); this.player.mouse.left = this.player.mouse.right = false; UI.showPause(this); this.releaseMouse(); },
+  pause() { if (this.state !== 'playing') return; this.state = 'paused'; this.player.clearInput(); UI.showPause(this); this.releaseMouse(); },
   closeScreen() { UI.closeScreen(); this.state = 'playing'; this.captureMouse(); },
   captureMouse() { if (this.testMode) return; try { const p = this.canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* pointer lock refused */ } },
   releaseMouse() { if (document.pointerLockElement) document.exitPointerLock(); },
@@ -361,7 +361,10 @@ const Game = {
       if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) UI.hint.style.opacity = 0; }
     }
     if (p) {
-      w.update(center.x, center.z, Q.viewDist, dirx, dirz);
+      // At speed, stream along the actual flight path even when looking sideways.
+      const speed = Math.hypot(p.vel.x, p.vel.z);
+      if (speed > 10) w.update(center.x, center.z, Q.viewDist, p.vel.x / speed, p.vel.z / speed);
+      else w.update(center.x, center.z, Q.viewDist, dirx, dirz);
     } else w.update(cam.position.x, cam.position.z, Q.viewDist, dirx, dirz);
     w.applyPending(this.state === 'loading' ? 24 : 3);
     cam.updateMatrixWorld();
@@ -404,14 +407,14 @@ const Game = {
       p.keys.add(e.code);
       if (window.VEH && VEH.onKey(e.code, p)) return; // BX: E enters or leaves the nearest vehicle; seated keys go to it
       p.onKey(e.code, performance.now() / 1000);
-      if (e.code === 'KeyE') { p.keys.clear(); p.mouse.left = p.mouse.right = false; UI.openInventory(); }
+      if (e.code === 'KeyE') { p.clearInput(); UI.openInventory(); }
       else if (/^Digit[1-9]$/.test(e.code)) p.selected = Number(e.code.slice(5)) - 1;
       else if (e.code === 'KeyQ') { const s = p.held; if (s) { Entities.spawnDrop(s.k, 1, p.eyePos().addScaledVector(p.lookDir(), 0.4), p.lookDir().multiplyScalar(5).add(V3(0, 1.4, 0)), 1.1, s.d); p.inventory.take(p.selected, 1); Viewmodel.swing(); } }
       else if (e.code === 'KeyJ') { const order = ['clear', 'cloudy', 'rain', 'storm']; this.setWeather(order[(order.indexOf(this.weather.kind) + 1) % 4], false); UI.toast('Weather turning ' + this.weather.kind); }
       else if (e.code === 'Escape') this.pause();
     });
     addEventListener('keyup', (e) => { if (this.player) this.player.keys.delete(e.code); });
-    addEventListener('blur', () => { if (this.player) { this.player.keys.clear(); this.player.mouse.left = this.player.mouse.right = false; } });
+    addEventListener('blur', () => { if (this.player) { this.player.clearInput(); } });
     canvas.addEventListener('mousedown', (e) => {
       Audio.init();
       const p = this.player;
@@ -445,18 +448,19 @@ const Game = {
     Pipeline.resize(ow * k, oh * k, ow, oh);
   },
   async applyGraphics() {
-    const prevScreen = UI.screen;
+    const prevScreen = UI.screen, previous = Q;
     UI.showBusy('re-cutting materials…');
     await sleep(30);
     applyQuality();
     if (Q.texSize !== Materials.texSize) { await Materials.bake(this.pool, Q.texSize, () => {}); Icons.cache.clear(); }
     Pipeline.applyQuality();
     this.resize();
-    if (this.world) {
+    // LOD tiles are independent of shadow resolution. Keep the overlapping
+    // terrain alive as the streaming schedule adjusts to the new radius.
+    if (this.world && (Q.grass !== previous.grass || Q.leafCards !== previous.leafCards)) {
       this.world.clump = grassClumpGeometry(Q.name === 'ultra' ? 12 : Q.name === 'high' ? 10 : Q.name === 'medium' ? 8 : 6);
-      for (const c of this.world.chunks.values()) if (c.meshed) c.dirty = true;
-      for (const m of this.world.lod) { for (const t of m.values()) this.world._freeLod(t); m.clear(); }
-      this.world.ringKey = '';
+      for (const c of this.world.chunks.values()) if (c.meshed || c.pending) c.dirty = true;
+      this.world._streamIdle = false;
     }
     UI.screen = prevScreen;
   },

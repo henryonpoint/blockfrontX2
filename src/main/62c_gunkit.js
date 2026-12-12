@@ -43,14 +43,14 @@ const GK = {
     if (this._M) return this._M;
     const L = LAYER;
     this._M = {
-      blued: { layer: L.iron, color: [0.34, 0.36, 0.42], metal: 0.92, rough: 0.32, uvScale: 3.2 },
+      blued: { layer: L.iron, color: [0.35, 0.435, 0.52], metal: 0.92, rough: 0.32, uvScale: 3.2 },
       worn: { layer: L.iron, color: [0.5, 0.5, 0.48], metal: 0.82, rough: 0.46, uvScale: 3.2 },
-      dark: { layer: L.iron, color: [0.2, 0.2, 0.215], metal: 0.65, rough: 0.52, uvScale: 3.6 },
-      steel: { layer: L.iron, color: [0.72, 0.73, 0.75], metal: 1, rough: 0.24, uvScale: 3 },
-      walnut: { layer: L.oak_planks, color: [0.74, 0.47, 0.3], metal: 0, rough: 0.4, uvScale: 2.4 },
-      beech: { layer: L.birch_planks, color: [0.86, 0.64, 0.42], metal: 0, rough: 0.46, uvScale: 2.4 },
+      dark: { layer: L.iron, color: [0.22, 0.265, 0.31], metal: 0.65, rough: 0.52, uvScale: 3.6 },
+      steel: { layer: L.iron, color: [0.76, 0.81, 0.85], metal: 1, rough: 0.24, uvScale: 3 },
+      walnut: { layer: L.oak_planks, color: [0.74, 0.40, 0.235], metal: 0, rough: 0.4, uvScale: 2.4 },
+      beech: { layer: L.birch_planks, color: [0.95, 0.685, 0.375], metal: 0, rough: 0.46, uvScale: 2.4 },
       ash: { layer: L.pine_planks, color: [0.92, 0.82, 0.62], metal: 0, rough: 0.6, uvScale: 2.6 },
-      polymer: { layer: L.leather, color: [0.17, 0.17, 0.18], metal: 0, rough: 0.62, uvScale: 6 },
+      polymer: { layer: L.leather, color: [0.215, 0.25, 0.29], metal: 0, rough: 0.62, uvScale: 6 },
       tan: { layer: L.leather, color: [0.6, 0.52, 0.38], metal: 0, rough: 0.66, uvScale: 6 },
       olive: { layer: L.leather, color: [0.34, 0.36, 0.25], metal: 0, rough: 0.6, uvScale: 6 },
       rubber: { layer: L.leather, color: [0.07, 0.07, 0.075], metal: 0, rough: 0.86, uvScale: 9 },
@@ -59,10 +59,12 @@ const GK = {
       leather: { layer: L.leather, color: [0.62, 0.42, 0.26], metal: 0, rough: 0.7, uvScale: 4 },
       darkLeather: { layer: L.leather, color: [0.3, 0.2, 0.13], metal: 0, rough: 0.72, uvScale: 4 },
       cord: { layer: L.cloth, color: [0.8, 0.74, 0.6], metal: 0, rough: 0.9, uvScale: 8 },
-      lens: { color: [0.03, 0.05, 0.07], metal: 0.4, rough: 0.04 },
+      lens: { color: [0.06, 0.25, 0.3], metal: 0.4, rough: 0.04 },
       hull: { layer: L.hull_panel, color: [0.9, 0.91, 0.93], metal: 0.2, rough: 0.34, uvScale: 3 },
       hullDark: { layer: L.hull_panel, color: [0.26, 0.28, 0.31], metal: 0.5, rough: 0.4, uvScale: 3 },
-      olivePaint: { layer: L.iron, color: [0.34, 0.37, 0.26], metal: 0.25, rough: 0.55, uvScale: 3 },
+      olivePaint: { layer: L.iron, color: [0.27, 0.405, 0.33], metal: 0.25, rough: 0.55, uvScale: 3 },
+      enamel: { color: [0.32, 0.66, 0.62], metal: 0.12, rough: 0.52 },
+      ochre: { color: [0.8, 0.55, 0.28], metal: 0.18, rough: 0.55 },
       feather: { color: [0.86, 0.84, 0.78], metal: 0, rough: 0.9 },
       redFeather: { color: [0.62, 0.16, 0.1], metal: 0, rough: 0.9 },
     };
@@ -83,9 +85,28 @@ const GK = {
   prof(mb, pts, w, o, cx = 0, bevel = 0.004) { mb.extrude(pts, w, bevel, (p) => [cx - p[2], p[1], p[0]], o); },
   // bar along z
   bar(mb, z0, z1, y, r0, r1, o, seg = 14, x = 0) { mb.tube([[x, y, z0], [x, y, z1]], [r0, r1 === undefined ? r0 : r1], seg, o); },
-  box(mb, x, y, z, hx, hy, hz, o) { mb.box([x, y, z], [hx, hy, hz], o); },
+  box(mb, x, y, z, hx, hy, hz, o) {
+    if (Math.min(hx,hy,hz) >= .01 && Math.max(hy,hz) >= .035) {
+      this.rbox(mb,z-hz,z+hz,y-hy,y+hy,2*hx,o,x,Math.min(.006,hy*.4,hz*.4));
+    } else mb.box([x, y, z], [hx, hy, hz], o);
+  },
   // a rounded box made of a chamfered side profile
   rbox(mb, z0, z1, y0, y1, w, o, cx = 0, ch = 0.006) { this.prof(mb, [[z0, y0 + ch], [z0 + ch, y0], [z1 - ch, y0], [z1, y0 + ch], [z1, y1 - ch], [z1 - ch, y1], [z0 + ch, y1], [z0, y1 - ch]], w, o, cx, Math.min(0.003, w * 0.2)); },
+  // Flush painted marks on the outward faces of the prop.
+  markings(mb, x, y, z, paint, accent) {
+    const uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    const stripe = (side, shape, material) => {
+      const points = shape.map(([dz, dy]) => [side * x, y + dy, z + dz]);
+      if (side > 0) points.reverse();
+      mb.quad(points, uv, material);
+    };
+    for (const side of [-1, 1]) {
+      const wing = [[-0.013, 0.0], [0.009, 0.006], [0.018, 0.006], [-0.004, 0.0]];
+      stripe(side, wing, paint);
+      stripe(side, wing.map(([dz, dy]) => [dz - 0.004, dy - 0.005]), accent);
+      stripe(side, [[0.024, -0.005], [0.064, -0.005], [0.064, -0.002], [0.024, -0.002]], paint);
+    }
+  },
   ring(mb, z, y, r, t, o, x = 0) { mb.tube([[x, y, z - t], [x, y, z + t]], [r, r], 16, o); },
   // pistol grip: a tilted profile below the origin
   grip(mb, o, w = 0.03, len = 0.11, tilt = 0.32) {
@@ -130,30 +151,34 @@ const GK = {
   // ---------------------------------------------------------------- hands: fingers wrapped around a bar on the local Y axis
   // palm on the +X side, fingers wrap around the front (-Z); armDir is the forearm direction in the same local frame
   handInto(mb, style, armDir, rb = 0.017, team = 1) {
-    const M = this.M, S = this.handStyle(style, team);
+    const S = this.handStyle(style, team);
     const k = rb / 0.017;
-    const skin = S.hand;
+    const hand = S.hand;
     const ad = v3norm(armDir);
     // palm and the heel of the hand
-    mb.ellipsoid([0.032 * k, -0.02, 0.012], [0.036, 0.054, 0.04], 16, 12, skin, (d) => 1 - Math.max(0, -d[0]) * 0.18);
+    mb.ellipsoid([0.032 * k, -0.02, 0.012], [0.034, 0.052, 0.037], 14, 10, hand, (d) => 1 - Math.max(0, -d[0]) * 0.2);
+    if (S.pad) {
+      mb.ellipsoid([0.059 * k, -0.016, 0.004], [0.011, 0.037, 0.027], 10, 7, S.pad);
+      for (const y of [-0.004, -0.018, -0.032]) mb.ellipsoid([0.068 * k, y, 0.005], [0.004, 0.0026, 0.013], 6, 4, S.cuff);
+    }
     const wrist = [0.04 * k + ad[0] * 0.03, -0.045 + ad[1] * 0.03, 0.025 + ad[2] * 0.03];
-    mb.tube([[0.03 * k, -0.03, 0.02], wrist, v3add(wrist, v3mul(ad, 0.05))], [0.034, 0.03, 0.033], 14, skin, 0.8);
+    const armAt = (distance) => v3add(wrist, v3mul(ad, distance));
+    mb.tube([[0.03 * k, -0.03, 0.02], wrist, armAt(0.05)], [0.032, 0.027, 0.031], 12, hand, 0.8);
     for (let i = 0; i < 4; i++) {
       const y = 0.016 - i * 0.0235, r = 0.0125 - i * 0.0005, reach = i === 3 ? 0.9 : 1;
       const pts = [[0.038 * k, y - 0.005, -0.006], [0.026 * k, y, -0.036 * reach * k], [-0.004 * k, y + 0.002, -0.043 * reach * k], [-0.03 * k, y + 0.002, -0.022 * k], [-0.028 * k, y, 0.002]];
-      mb.tube(pts, [r * 1.1, r * 1.04, r, r * 0.92, r * 0.8], 9, skin);
-      mb.ellipsoid([0.031 * k, y - 0.001, -0.034 * reach * k], [r * 1.06, r * 0.98, r * 1.06], 9, 7, skin);
+      mb.tube(pts, [r * 1.1, r * 1.04, r, r * 0.92, r * 0.8], 9, hand);
+      mb.ellipsoid([0.031 * k, y - 0.001, -0.035 * reach * k], [r * 1.06, r * 0.76, r * 0.97], 8, 5, S.pad || hand);
       if (S.nail) mb.ellipsoid([-0.034 * k, y + 0.001, -0.004], [r * 0.34, r * 0.5, r * 0.6], 7, 5, S.nail);
     }
-    mb.tube([[0.03 * k, -0.01, 0.03], [0.005 * k, 0.02, 0.036 * k], [-0.02 * k, 0.04, 0.018 * k], [-0.024 * k, 0.046, -0.006]], [0.019, 0.016, 0.0132, 0.0102], 10, skin);
-    // cuff, then the sleeve swelling toward the elbow
-    const c0 = v3add(wrist, v3mul(ad, 0.035)), c1 = v3add(wrist, v3mul(ad, 0.07));
-    mb.tube([c0, c1], [0.039, 0.042], 14, S.cuff, 0.86);
-    const s1 = v3add(wrist, v3mul(ad, 0.24)), s2 = v3add(wrist, v3mul(ad, 0.46)), s3 = v3add(wrist, v3mul(ad, 0.72));
-    mb.tube([v3add(wrist, v3mul(ad, 0.06)), s1, s2, s3], [0.046, 0.056, 0.066, 0.076], 14, S.sleeve, 0.88);
-    if (S.band) mb.tube([v3add(wrist, v3mul(ad, 0.3)), v3add(wrist, v3mul(ad, 0.36))], [0.06, 0.062], 14, S.band, 0.88);
-    if (S.bracer) mb.tube([v3add(wrist, v3mul(ad, 0.07)), v3add(wrist, v3mul(ad, 0.2))], [0.044, 0.05], 12, S.bracer, 0.86);
-    if (S.fold) for (const f of [0.15, 0.4]) mb.tube([v3add(wrist, v3mul(ad, f)), v3add(wrist, v3mul(ad, f + 0.02))], [0.058 + f * 0.03, 0.058 + f * 0.03], 14, S.sleeve, 0.88);
+    mb.tube([[0.03 * k, -0.01, 0.03], [0.005 * k, 0.02, 0.036 * k], [-0.02 * k, 0.04, 0.018 * k], [-0.024 * k, 0.046, -0.006]], [0.018, 0.016, 0.0132, 0.0102], 10, hand);
+    // Rolled cuff, with folds built into the sleeve profile.
+    mb.tube([armAt(0.035), armAt(0.043), armAt(0.072)], [0.033, 0.041, 0.045], 14, { ...S.cuff, capScale: 0.08 }, 0.86);
+    mb.tube([armAt(0.048), armAt(0.056)], [0.042, 0.044], 14, { ...(S.band || S.bracer), capScale: 0.08 }, 0.86);
+    mb.tube([0.069, 0.11, 0.148, 0.18, 0.24, 0.38, 0.43, 0.54, 0.72].map(armAt),
+      [0.045, 0.05, 0.056, 0.051, 0.057, 0.063, 0.061, 0.069, 0.076], 14, S.sleeve, 0.88);
+    if (S.band) mb.tube([armAt(0.3), armAt(0.36)], [0.061, 0.064], 14, { ...S.band, capScale: 0.08 }, 0.88);
+    if (S.bracer) mb.tube([armAt(0.082), armAt(0.18)], [0.049, 0.057], 14, { ...S.bracer, capScale: 0.08 }, 0.88);
   },
   handStyle(style, team) {
     const M = this.M;
@@ -161,9 +186,9 @@ const GK = {
     const skin = { layer: LAYER.skin, color: [0.93, 0.84, 0.78], rough: 0.55, metal: 0, uvScale: 2.5 };
     const nail = { color: [0.74, 0.55, 0.48], rough: 0.28, metal: 0 };
     if (style === 'ancient') return { hand: skin, nail, cuff: M.darkLeather, sleeve: { layer: LAYER.cloth, color: [0.78, 0.7, 0.56], rough: 0.95, metal: 0, uvScale: 3 }, bracer: M.bronze, skin: true };
-    if (style === 'modern') return { hand: { layer: LAYER.leather, color: [0.24, 0.23, 0.21], rough: 0.7, metal: 0, uvScale: 5 }, cuff: M.polymer, sleeve: { layer: LAYER.cloth, color: team === 2 ? [0.5, 0.44, 0.34] : [0.36, 0.4, 0.34], rough: 0.95, metal: 0, uvScale: 2.8 }, band: { layer: LAYER.cloth, color: tc, rough: 0.9, metal: 0, uvScale: 4 }, fold: true };
-    if (style === 'moon') return { hand: { layer: LAYER.cloth, color: [0.86, 0.86, 0.84], rough: 0.8, metal: 0, uvScale: 4 }, cuff: M.hullDark, sleeve: { layer: LAYER.cloth, color: [0.88, 0.88, 0.86], rough: 0.85, metal: 0, uvScale: 3 }, band: { layer: LAYER.cloth, color: tc, rough: 0.8, metal: 0, uvScale: 4 }, fold: true };
-    return { hand: skin, nail, cuff: { layer: LAYER.cloth, color: team === 2 ? [0.4, 0.33, 0.25] : [0.3, 0.33, 0.27], rough: 0.95, metal: 0, uvScale: 3 }, sleeve: { layer: LAYER.cloth, color: team === 2 ? [0.46, 0.38, 0.28] : [0.36, 0.39, 0.3], rough: 0.95, metal: 0, uvScale: 2.6 }, band: { layer: LAYER.cloth, color: tc, rough: 0.9, metal: 0, uvScale: 4 }, fold: true, skin: true };
+    if (style === 'modern') return { hand: { layer: LAYER.leather, color: [0.31, 0.3, 0.28], rough: 0.77, metal: 0, uvScale: 5 }, pad: M.tan, cuff: M.polymer, sleeve: { layer: LAYER.cloth, color: team === 2 ? [0.5, 0.44, 0.34] : [0.39, 0.45, 0.38], rough: 0.95, metal: 0, uvScale: 2.8 }, band: { layer: LAYER.cloth, color: tc, rough: 0.9, metal: 0, uvScale: 4 } };
+    if (style === 'moon') return { hand: { layer: LAYER.cloth, color: [0.86, 0.86, 0.84], rough: 0.8, metal: 0, uvScale: 4 }, pad: M.hull, cuff: M.hullDark, sleeve: { layer: LAYER.cloth, color: [0.88, 0.88, 0.86], rough: 0.85, metal: 0, uvScale: 3 }, band: { layer: LAYER.cloth, color: tc, rough: 0.8, metal: 0, uvScale: 4 } };
+    return { hand: skin, nail, cuff: { layer: LAYER.cloth, color: team === 2 ? [0.4, 0.33, 0.25] : [0.3, 0.33, 0.27], rough: 0.95, metal: 0, uvScale: 3 }, sleeve: { layer: LAYER.cloth, color: team === 2 ? [0.46, 0.38, 0.28] : [0.36, 0.39, 0.3], rough: 0.95, metal: 0, uvScale: 2.6 }, band: { layer: LAYER.cloth, color: tc, rough: 0.9, metal: 0, uvScale: 4 }, skin: true };
   },
   // a hand placed in the gun frame: pos, grip axis (local Y) and palm direction (local +X), forearm direction, all world-ish vectors
   hand(style, pos, axis, palm, arm, rb, team, mirror) {
@@ -190,6 +215,19 @@ const GK = {
     if (!f) throw new Error('no gun model ' + id);
     const P = { body: new ModelBuilder(), mag: null, bolt: null, extra: null, variant };
     const info = f.call(this, P, this.M) || {};
+    // The world and held meshes share this finish. Catch light on turned
+    // metal facets, keeping recessed faces dark. Bake once per cached asset.
+    for (const part of [P.body,P.mag,P.bolt,P.extra]) if (part) {
+      for(let i=0;i<part.n;i++){
+        const t=i*4, k=i*3;
+        if(part.mat[t] !== LAYER.iron || part.mat[t+2] < .4) continue;
+        const y = Math.max(0,part.nrm[k+1]);
+        const bevel = y * Math.abs(part.nrm[k]);
+        const gleam = .08*y + .41*bevel;
+        for(let j=0;j<3;j++) part.tint[t+j] += (1-part.tint[t+j])*gleam;
+        part.mat[t+1] = Math.max(.16,part.mat[t+1]-.19*bevel);
+      }
+    }
     g = Object.assign(P, { muzzle: [0, 0.05, -0.7], sightY: 0.09, sightZ: 0.05, eject: [0.03, 0.06, -0.05], len: 1, rh: { p: [0, -0.04, 0.02], tilt: 0.32 }, lh: { p: [0, 0.02, -0.32] }, adsDist: 0.16 }, info);
     this.cache.set(id, g);
     return g;
@@ -201,6 +239,7 @@ const GK = {
       this.prof(b, [[0.46, -0.11], [0.46, 0.035], [0.3, 0.04], [0.12, 0.03], [0.06, 0.02], [0.05, -0.02], [0.03, -0.085], [-0.005, -0.09], [-0.02, -0.02], [-0.1, -0.012], [-0.44, -0.004], [-0.47, 0.022], [-0.44, 0.04], [0.04, 0.042], [0.16, 0.05], [0.33, 0.05], [0.46, 0.042]], 0.042, M.walnut, 0, 0.006);
       this.box(b, 0, -0.035, 0.452, 0.022, 0.075, 0.006, M.worn);
       this.rbox(b, -0.14, 0.07, 0.03, 0.074, 0.034, M.blued);
+      this.markings(b, 0.0213, 0.016, 0.24, M.ochre, M.darkLeather);
       this.bar(b, -0.14, -0.78, 0.055, 0.0105, 0.0085, M.blued);
       this.bar(b, -0.32, -0.66, 0.035, 0.0085, 0.008, M.blued, 10);
       this.ring(b, -0.48, 0.045, 0.024, 0.008, M.worn); this.ring(b, -0.66, 0.045, 0.02, 0.006, M.worn);
@@ -223,6 +262,7 @@ const GK = {
       const b = P.body;
       this.prof(b, [[0.46, -0.115], [0.46, 0.03], [0.24, 0.036], [0.08, 0.026], [0.05, 0.0], [0.035, -0.07], [0.0, -0.075], [-0.015, -0.02], [-0.1, -0.012], [-0.5, -0.002], [-0.52, 0.02], [-0.5, 0.036], [0.03, 0.038], [0.18, 0.046], [0.46, 0.04]], 0.04, M.beech, 0, 0.006);
       this.box(b, 0, -0.04, 0.452, 0.021, 0.075, 0.006, M.darkLeather);
+      this.markings(b, 0.0203, 0.005, 0.26, M.ochre, M.darkLeather);
       this.bar(b, 0.08, -0.17, 0.052, 0.015, 0.015, M.blued, 16);
       this.bar(b, -0.17, -0.86, 0.052, 0.011, 0.008, M.blued);
       this.ring(b, -0.42, 0.04, 0.022, 0.007, M.blued);
@@ -305,6 +345,7 @@ const GK = {
     assault(P, M) {
       const b = P.body;
       this.rbox(b, -0.13, 0.13, 0.025, 0.078, 0.034, M.dark);
+      this.markings(b, 0.0173, 0.057, -0.076, M.enamel, M.ochre);
       this.rbox(b, -0.07, 0.1, -0.015, 0.03, 0.03, M.dark);
       this.rbox(b, -0.42, -0.13, 0.02, 0.08, 0.044, M.tan, 0, 0.008);
       for (let i = 0; i < 6; i++) for (const s of [-1, 1]) this.box(b, s * 0.0225, 0.05, -0.16 - i * 0.042, 0.002, 0.009, 0.012, M.polymer);

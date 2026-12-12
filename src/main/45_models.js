@@ -65,7 +65,7 @@ class ModelBuilder {
     for (const [end, sign] of [[0, -1], [pts.length - 1, 1]]) {
       const r = Array.isArray(radii) ? radii[end] : radii;
       const dir = v3norm(v3sub(pts[Math.min(end + 1, pts.length - 1)], pts[Math.max(end - 1, 0)]));
-      const tip = v3add(pts[end], v3mul(dir, sign * r * 0.7));
+      const tip = v3add(pts[end], v3mul(dir, sign * r * (o.capScale ?? 0.7)));
       const ti = this.vert(tip, v3mul(dir, sign), 0.5, 0.5, o);
       for (let s = 0; s < seg; s++) { if (sign > 0) this.tri(rings[end][s], rings[end][s + 1], ti); else this.tri(rings[end][s + 1], rings[end][s], ti); }
     }
@@ -131,6 +131,9 @@ class ModelBuilder {
 const G_MODEL_VERT = /* glsl */`
 precision highp float;
 in vec4 aMat; in vec4 aTint;
+#ifdef VIEWMODEL
+out vec3 vFinish;
+#endif
 #ifdef SKINNED
 in vec4 aBone;
 in float iShell;
@@ -140,9 +143,8 @@ out float vShell; out float vFur; out vec3 vRest;
 #endif
 #ifdef INST_SKIN
 // BX perf: instanced skinning. Each instance reads its world space bone matrices (3 rows each), light and hit/wet
-// from one row of a float texture, so a whole squad draws in one call. The geometry holds every variant (bodies of
-// each team, every gun); a vertex whose part is not the instance's part collapses outside the view.
-in float iRow; in float iPart; in float aPart;
+// from one row of a float texture. Instances in the batch share one model.
+in float iRow;
 uniform sampler2D uBoneTex;
 out vec4 vSkLight; out vec4 vSkFx;
 mat4 boneM(int b, int row) {
@@ -157,9 +159,6 @@ out vec4 vInstLight;
 out vec3 vWorld; out vec3 vNormal; out vec2 vUv; out vec4 vMat; out vec4 vTint;
 uniform float uTime;
 void main(){
-#ifdef INST_SKIN
-  if (abs(aPart - iPart) > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-#endif
   vec3 p = position; vec3 n = normal;
   vMat = aMat; vTint = aTint; vUv = uv;
 #ifdef SKINNED
@@ -167,7 +166,8 @@ void main(){
   float w = aBone.z;
 #ifdef INST_SKIN
   int row = int(iRow + 0.5);
-  mat4 m = boneM(int(aBone.x + 0.5), row) * (1.0 - w) + boneM(int(aBone.y + 0.5), row) * w;
+  mat4 m = boneM(int(aBone.x + 0.5), row);
+  if (w > 0.0) m = m * (1.0 - w) + boneM(int(aBone.y + 0.5), row) * w;
   vSkLight = texelFetch(uBoneTex, ivec2(SK_LCOL, row), 0); vSkFx = texelFetch(uBoneTex, ivec2(SK_LCOL + 1, row), 0); // BX: light column after the bones
 #else
   mat4 m = uBones[int(aBone.x + 0.5)] * (1.0 - w) + uBones[int(aBone.y + 0.5)] * w;
@@ -190,6 +190,7 @@ void main(){
   if (iShell > 0.0 && aBone.w <= 0.0001) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 #endif
 #ifdef VIEWMODEL
+  vFinish = position;
   gl_Position.z = (gl_Position.z + gl_Position.w) * 0.05 - gl_Position.w;
 #endif
 }`;
@@ -201,6 +202,9 @@ uniform sampler2D uNoiseTex;
 uniform vec4 uLight;
 uniform float uHit, uDissolve, uTime, uFrame, uObjFlags, uWetness, uMatClass, uEmisBoost;
 in vec3 vWorld; in vec3 vNormal; in vec2 vUv; in vec4 vMat; in vec4 vTint;
+#ifdef VIEWMODEL
+in vec3 vFinish;
+#endif
 #ifdef SKINNED
 in float vShell; in float vFur; in vec3 vRest;
 #endif
@@ -230,7 +234,45 @@ void main(){
     vec3 c = vec3(vUv, floor(vMat.x + 0.5));
     vec4 a = texture(uAlbedoArr, c), nr = texture(uNormalArr, c), ex = texture(uExtraArr, c);
     if (c.z >= ${FIRST_CUTOUT_LAYER}.0 && ex.a < 0.45) discard;
+    // BX: the figure palette already describes dyed cloth and skin tones.
+    // Use the fabric grain without multiplying in a second dark green dye.
+#ifdef INST_SKIN
+    if (c.z == ${LAYER.cloth}.0 || c.z == ${LAYER.leather}.0 || c.z == ${LAYER.skin}.0) {
+      vec3 base = c.z == ${LAYER.skin}.0 ? vec3(.47,.24,.15) : c.z == ${LAYER.cloth}.0 ? vec3(.11,.13,.11) : vec3(.12,.05,.02);
+      vec3 dye = clamp(a.rgb / base, vec3(.48), vec3(1.45));
+      // Preserve warm skin tones without making pores look like terrain cracks.
+      if (c.z == ${LAYER.skin}.0) {
+        dye = mix(vec3(1.05, .98, .95), dye, .28);
+        nr.xy = mix(vec2(.5), nr.xy, .19);
+        nr.w = mix(1., nr.w, .32);
+      } else nr.xy = mix(vec2(.5), nr.xy, .65);
+      albedo *= dye * .78;
+    } else
+#endif
     albedo *= a.rgb;
+#ifdef VIEWMODEL
+    // Model-space grain and a pair of enamel inlays. Derivative filtering
+    // keeps the pinstripe from shimmering as the item swings away.
+    if (c.z == ${LAYER.oak_planks}.0 || c.z == ${LAYER.birch_planks}.0 || c.z == ${LAYER.pine_planks}.0) {
+      float wood = vFinish.y*1220. + vFinish.x*373. + sin(vFinish.z*36.)*2. + sin(vFinish.x*190.)*1.7;
+      float grain = sin(wood) * (1. - smoothstep(.4,3.,fwidth(wood)));
+      albedo *= 1.13 + .22*grain;
+      rough = .38 + .09*grain;
+    }
+    if ((c.z == ${LAYER.iron}.0 && vMat.z > .35) || c.z == ${LAYER.oak_planks}.0) {
+      float d = vFinish.z + .116 - vFinish.y*.27;
+      float aa = max(.0002,fwidth(d)*.55);
+      float line = min(abs(d)-.004,abs(d+.013)-.0013);
+      float amount = (1.-smoothstep(-aa,aa,line))*(1.-smoothstep(.004,.018,aa));
+      albedo = mix(albedo,vec3(.92,.49,.12),amount);
+      rough = mix(rough,.23,amount);
+    }
+    // Retain the underlying grain on dark first-person props in shadow.
+    if (c.z == ${LAYER.iron}.0 || c.z == ${LAYER.leather}.0) {
+      albedo = mix(albedo, srgbToLin(vTint.rgb) * (.50 + .45 * a.rgb), .62);
+      rough = clamp(rough + (nr.z - .5) * .12, .12, 1.);
+    }
+#endif
     if (vMat.y < 0.0) rough = nr.z;
     if (vMat.z < 0.0) metal = ex.g;
     ao *= nr.w;
